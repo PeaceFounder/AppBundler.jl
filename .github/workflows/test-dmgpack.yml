@@ -1,0 +1,43 @@
+name: Tests (DmgPack)
+
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+    paths:
+      - 'DmgPack/**'
+      - 'IconTools/**'
+      - '.github/workflows/test-dmgpack.yml'
+
+jobs:
+  test:
+    name: DmgPack - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.13'
+      - uses: julia-actions/cache@v2
+      # Pkg.build installs the macOS launcher stubs, which the tests sign and pack on every platform
+      - uses: julia-actions/julia-buildpkg@v1
+        with:
+          project: DmgPack
+      # On macOS, the tests also mount the images and validate them with Apple's tools (hdiutil,
+      # codesign, spctl, syspolicy_check); signing needs Apple's time-stamp server on all platforms
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          project: DmgPack
+      - uses: julia-actions/julia-processcoverage@v1
+        with:
+          directories: DmgPack/src
+      - uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: lcov.info
+          flags: DmgPack

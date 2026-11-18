@@ -1,34 +1,34 @@
+# Finder presentation of the disk image. The names of the application and of the
+# volume are filled in during the build.
+
+# Icon positions in the window. `applications_position = false` leaves the Applications link out.
+app_position = [161, 150]
+applications_position = [432, 150]
+
+# The picture behind the icons is meta/dmg/background.tiff, and the icon of the mounted disk
+# meta/dmg/volume.icns (the application's icon unless given; see the dmg.volume_icon preference).
+
 [".".bwsp]
 ShowSidebar = false
 ContainerShowSidebar = false
 ShowToolbar = false
 ShowStatusBar = false
 ShowTabView = false
-PreviewPaneVisibility = false
-WindowBounds = "{ {200, 120}, {600, 360} }"
+WindowBounds = [200, 120, 600, 360]
 SidebarWidth = 180
 ShowPathbar = false
 
 [".".icvp]
 backgroundColorGreen = 1.0
 gridSpacing = 100.0
-iconSize = 180.0 
+iconSize = 180.0
 labelOnBottom = true
-scrollPositionX = 0.0
 viewOptionsVersion = 1
 textSize = 16.0
 showIconPreview = false
 backgroundColorRed = 1.0
 gridOffsetX = 0.0
 backgroundColorBlue = 1.0
-scrollPositionY = 0.0
 gridOffsetY = 0.0
 arrangeBy = "none"
-showItemInfo =false
-backgroundType = 0
-
-["Applications"]
-Iloc = [432, 150]
-
-["{{APP_DISPLAY_NAME}}.app"]
-Iloc = [161, 150]
+showItemInfo = false

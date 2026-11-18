@@ -60,6 +60,7 @@ const LOCAL_PREFERENCES_SCHEMA = Dict{String, Any}(
     "dmg.shallow_signing" => Bool,
     "dmg.xorriso.hfsplus" => Bool,
     "dmg.hfsplus.free_space" => Int,
+    "dmg.volume_icon" => Bool,
 
     "snap.command" => Vector{String},
 

@@ -44,37 +44,8 @@ end
 
 # ------------------------ DMG -------------------
 
-function build_dmg(dmg, signer)
-    dest = joinpath(mktempdir(), "gtkapp.dmg")
-    bundle(dmg, dest; signer, verbose = true) do app_stage
-        @info "The DMG app stage is $app_stage"
-    end
-    if Sys.isapple()
-        @info "Verifying integrity of the DMG archive"
-        run(`hdiutil verify $dest`)
-    end
-    return dest
-end
-
-function verify_codesign(app; strict = false)
-    @info "Verifying that the application is correctly codesigned"
-    strict_flag = strict ? ["--strict"] : String[]
-    run(`codesign --verify --deep $strict_flag --verbose=4 $app`)
-
-    @info "Verifying if the application has hardened runtime enabled"
-    io = IOBuffer()
-    run(pipeline(`codesign -dvv $app`, stderr = io))
-    output = String(take!(io))
-
-    @test occursin(r"Timestamp=", output)
-    @test occursin(r"flags=0x[0-9a-f]+\(runtime\)", output)
-end
-
-function normalize_app!(stage_dir; signed = true)
-    app = joinpath(stage_dir, "GtkApp.app")
-    replace_binary_with_hash(joinpath(app, "Contents/MacOS/gtkapp"))
-    signed && rm(joinpath(app, "Contents/_CodeSignature"); recursive = true)
-end
+# The launcher is compiled for the build machine; hash its code instead of its bytes
+normalize_app!(stage_dir) = replace_binary_with_hash(joinpath(stage_dir, "GtkApp.app/Contents/MacOS/gtkapp"))
 
 predicate = "juliaimg"
 
@@ -123,32 +94,34 @@ if Sys.isunix()
 
     @time @testset "DMG bundling tests" begin
 
-        gtkapp_dmg(backend) = DMG(APP_DIR; backend, arch = :x86_64, windowed = false)
+        # One backend, the default; DmgPack's own tests cover packing with each. Signing is deep,
+        # which notarization requires, whatever the dmg.shallow_signing preference
+        dmg = DMG(APP_DIR; backend = DmgPack.HFSPlusBackend(), shallow_signing = false,
+                           arch = :x86_64, windowed = false)
         signer = DmgPack.generate_signer()
 
+        # The staged volume root: the application bundle and the Finder layout around it
+        DMG_STAGE_HASH = "f74f9b17cda490ced1e9f57ae894101a9e266b81ef804268fae74a27db8c8f88"
         @test hash_stage() do dest
-            #stage(gtkapp_dmg(DmgPack.XorrisoBackend(true)), joinpath(dest, "GtkApp.app"); dsstore = true)
-            stage(gtkapp_dmg(DmgPack.XorrisoBackend(true)), dest; full_layout = true)
+            stage(dmg, joinpath(dest, "GtkApp.app"))
+            AppBundler.stage_volume(dmg, dest)
 
-            normalize_app!(dest; signed = false)
+            normalize_app!(dest)
             rm(joinpath(dest, "Applications"))
+        end == DMG_STAGE_HASH
 
-        end == "be9e263c0a8b678bd1b1f7c270e4e5d2745faf4f222844f8f89ecedb39f6b898"
+        dmg_path = joinpath(mktempdir(), "gtkapp.dmg")
+        bundle(dmg, dmg_path; signer, verbose = true) do app_stage
+            @info "The DMG app stage is $app_stage"
+        end
 
-        backends = [DmgPack.XorrisoBackend(; hfsplus = true), DmgPack.HFSPlusBackend(; uuid = UInt64(23))]
-
-        @testset "$backend" for backend in backends
-            
-            dmg = gtkapp_dmg(backend)
-            dmg_path = build_dmg(dmg, signer)
-
-            Sys.isapple() && run(`hdiutil verify $dmg_path`)
-
-            @test hash_stage() do stage_dir
-                AppBundler.DmgPack.unpack(dmg_path, stage_dir; verbose = true)
-                Sys.isapple() && verify_codesign(joinpath(stage_dir, "GtkApp.app"); strict = true)
-                normalize_app!(stage_dir)
-            end == "be9e263c0a8b678bd1b1f7c270e4e5d2745faf4f222844f8f89ecedb39f6b898"
+        @test isfile(dmg_path)
+        # On macOS the image must be fit for notarization, with the self-signed certificate taken as
+        # a Developer ID one, except that AppBundler's default entitlements (recipes/dmg/Entitlements.plist)
+        # let a debugger attach, which the notary service refuses
+        if Sys.isapple()
+            report = DmgPack.validate(dmg_path; selfsigned = true, get_task_allow = true, strict = false)
+            @test DmgPack.Validation.passed(report)
         end
     end
 

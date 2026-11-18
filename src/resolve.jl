@@ -76,11 +76,13 @@ const TARGETS = (
         ),
         "dmg" => (
             "icon.icns"          => Rule(; derive = "meta/icon.png"),
+            "volume.icns"        => Rule(; derive = "meta/dmg/icon.icns"),
             "Info.plist"         => Rule(; default = "dmg/Info.plist" |> defaultdir, template = true),
             "Entitlements.plist" => Rule(; default = "dmg/Entitlements.plist" |> defaultdir, template = true),
             "DS_Store.toml"      => Rule(DSStoreTOML; default = "dmg/DS_Store.toml" |> defaultdir, template = true),
             "DS_Store"           => Rule(; derive = "meta/dmg/DS_Store.toml"),
             "main.sh"            => Rule(; default = "dmg/main.sh" |> defaultdir, template = true),
+            "background.tiff"    => Rule(),
             "certificate.pfx"    => Rule(),
         ),
         "snap" => (
@@ -244,8 +246,6 @@ render(path::AbstractString, parameters) = Mustache.render(Mustache.load(path), 
 dmg_icon(icon::String)     = icon                               # copied as .icns
 dmg_icon(icon::IconSource) = DmgPack.IconSource(icon.path)
 
-dmg_dsstore(dsstore::String, parameters)      = dsstore         # copied as .DS_Store
-dmg_dsstore(dsstore::DSStoreTOML, parameters) = TOML.parse(render(dsstore.path, parameters))
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Use 2: status walks the declared tree
@@ -304,8 +304,13 @@ const GENERATORS = Dict{String, Function}(
     "meta/msix/certificate.pfx" => (_, dest; preferences, _...) ->
                                        MsixPack.generate_signer(; path = dest, publisher = preferences["msix"]["publisher"]),
     "meta/dmg/icon.icns"        => (src, dest; _...) -> write(dest, IconTools.toicns(IconTools.load(src.path))),
-    "meta/dmg/DS_Store"         => (src, dest; parameters, _...) ->
-                                       DmgPack.materialize_dsstore(dmg_dsstore(src, parameters), dest),
+    "meta/dmg/volume.icns"      => (src, dest; _...) -> src isa IconSource ?
+                                       write(dest, IconTools.toicns(IconTools.load(src.path))) : cp(src, dest),
+    "meta/dmg/DS_Store"         => (src, dest; parameters, project, _...) ->
+                                       DmgPack.materialize_dsstore(
+                                           volume_layout(src, parameters; background = resolve(project, "meta/dmg/background.tiff")), dest;
+                                           bundle_name = parameters["APP_NAME"] * ".app",
+                                           volume_name = installer_volume_name(parameters)),
     "meta/dmg/certificate.pfx"  => (_, dest; _...) -> DmgPack.generate_signer(; path = dest),
     "meta/snap/icon.png"        => (src, dest; _...) -> IconTools.save(dest, IconTools.toicon(IconTools.load(src.path), 512)),
 )
@@ -386,7 +391,7 @@ function inline(project_dir, target; force = false, render = false, defines = Pa
     mkpath(dirname(destination))
 
     if derived
-        return generator(isnothing(found) ? nothing : found.value, destination; parameters, preferences)
+        return generator(isnothing(found) ? nothing : found.value, destination; parameters, preferences, project = project_dir)
     elseif render && r.template
         install(_path(found.value), destination; parameters)
     else

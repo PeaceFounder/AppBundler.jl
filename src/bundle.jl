@@ -1,4 +1,5 @@
 import Mustache
+import TOML
 import IconTools
 import DmgPack
 import MsixPack
@@ -101,7 +102,7 @@ struct IconSource
     path::String
 end
 
-"TOML description that a binary .DS_Store is generated from."
+"TOML description of the Finder layout of a disk image (a `DmgPack.VolumeLayout`), which a binary .DS_Store is generated from."
 struct DSStoreTOML
     path::String
 end
@@ -160,12 +161,13 @@ removed first.
   symlinks, non-ASCII paths) according to the `skip_*` settings in the configuration. The package
   is signed after packing, so it is signed only when `compress = true`; the signer's `publisher`
   then replaces `config.publisher` when packing.
-- **DMG** — when compressed, the app is staged as `<APP_NAME>.app` together with the Finder
-  layout (`.DS_Store` and an `Applications` link), and `"<APP_DISPLAY_NAME> Installer"` is used as
-  the volume title, which must not exceed 32 characters. When uncompressed, `destination` is the
-  `.app` directory itself, without the Finder layout. AppleDouble `._*` files are removed from the
-  staging area before signing. The bundle is signed with the rendered entitlements whenever a
-  `signer` is given, also when left uncompressed.
+- **DMG** — when compressed, the app is staged as `<APP_NAME>.app` in a volume root together
+  with the Finder layout (`.DS_Store`, an `Applications` link and an optional background picture),
+  and the volume is named `"<APP_DISPLAY_NAME> Installer"`, which must not exceed 32 characters
+  with the xorriso backend. When uncompressed, `destination` is the `.app` directory itself,
+  without the Finder layout. AppleDouble `._*` files are removed from the staging area before
+  signing. The bundle is signed with the rendered entitlements whenever a `signer` is given, also
+  when left uncompressed.
 - **Snap** — not signed locally; packages are verified by the Snap Store after upload.
 - **AppImage** — not signed.
 
@@ -480,7 +482,7 @@ project's preferences when `project` is omitted.
 - `info_config`: Path to the `Info.plist` template; resolved from `meta/dmg/Info.plist`
 - `command::Cmd`: Command launching the application; defaults to `dmg.command` preference
 - `entitlements`: Path to the entitlements template used for code signing; resolved from `meta/dmg/Entitlements.plist`
-- `dsstore`: Finder window appearance, used only in the full (compressed) layout. Either a path to a ready-made `.DS_Store`, copied as is, or a [`DSStoreTOML`](@ref) that is rendered as a template and converted into a `.DS_Store`; resolved from `meta/dmg/DS_Store`
+- `dsstore`: Finder presentation of the disk image, used only when it is compressed into a `.dmg`. Either a [`DSStoreTOML`](@ref) that is rendered as a template and read as a `DmgPack.VolumeLayout` (window and icon view options, icon positions), or a path to a ready-made `.DS_Store`, copied as is; resolved from `meta/dmg/DS_Store`
 - `pfx_cert`: Path to a code signing certificate, or `nothing`; resolved from `meta/dmg/certificate.pfx`
 - `shallow_signing`: If `true`, sign only the top-level bundle rather than all nested binaries; defaults to `dmg.shallow_signing` preference
 - `hardened_runtime`: If `true`, enable hardened runtime during signing (required for notarization); defaults to `dmg.hardened_runtime` preference
@@ -488,6 +490,8 @@ project's preferences when `project` is omitted.
 - `main_launcher`: Path to the main launcher script template, rendered into `Contents/Libraries/main`; resolved from `meta/dmg/main.sh`
 - `backend = dmg_backend(preferences)`: Disk image backend used to build the `.dmg`. Either `DmgPack.XorrisoBackend` (`dmg.backend = "xorriso"`, with the `dmg.xorriso.hfsplus` setting) or `DmgPack.HFSPlusBackend` (`dmg.backend = "hfsplus"`, with `dmg.hfsplus.free_space` controlling spare space in the image)
 - `compression`: Compression algorithm for the disk image (`:lzma`, `:bzip2`, `:zlib`, or `:lzfse`); defaults to `dmg.compression` preference
+- `volume_icon`: Icon of the mounted disk image, as a path to an `.icns` file or an [`IconSource`](@ref), or `nothing`; resolved from `meta/dmg/volume.icns`, which defaults to the application icon, when the `dmg.volume_icon` preference is `true`. Shown only for images built with the `hfsplus` backend
+- `background`: Path of the picture shown in the installer window, or `nothing`; resolved from `meta/dmg/background.tiff`
 
 Remaining keywords (`predicate`, `arch`, `windowed`, `app_name`, …) are forwarded to [`AppInfo`](@ref).
 
@@ -515,6 +519,8 @@ struct DMG
     main_launcher::Union{String, Nothing}
     backend::DmgPack.ImageBackend
     compression::Symbol 
+    volume_icon::Union{String, IconSource, Nothing}
+    background::Union{String, Nothing}
 end
 
 function dmg_backend(preferences)
@@ -545,12 +551,14 @@ function DMG(project = nothing;
              main_launcher = resolve(project, "meta/dmg/main.sh"),
              backend = dmg_backend(preferences),
              compression = preferences["dmg"]["compression"] |> Symbol,
+             volume_icon = preferences["dmg"]["volume_icon"] ? resolve(project, "meta/dmg/volume.icns") : nothing,
+             background = resolve(project, "meta/dmg/background.tiff"),
              kwargs...
              )
 
     appinfo = AppInfo(preferences; kwargs...)
 
-    return DMG(appinfo, icon, info_config, command, entitlements, dsstore, pfx_cert, shallow_signing, hardened_runtime, sandboxed_runtime, main_launcher, backend, compression)
+    return DMG(appinfo, icon, info_config, command, entitlements, dsstore, pfx_cert, shallow_signing, hardened_runtime, sandboxed_runtime, main_launcher, backend, compression, volume_icon, background)
 end
 
 function parameters(dmg::DMG)
@@ -568,42 +576,162 @@ function get_bundle_name(dmg::DMG)
     return "$app_name.app"
 end
 
-function stage_layout(dmg::DMG; full_layout = false, bundle_name = get_bundle_name(dmg), parameters = parameters(dmg))
+function stage_layout(dmg::DMG; parameters = parameters(dmg))
 
     info_plist = render_template(dmg.info_config, parameters)
     icon = dmg.icon isa IconSource ? DmgPack.IconSource(dmg.icon.path) : dmg.icon
     launcher = DmgPack.launcher_stub(dmg.appinfo.arch)
-    
-    if full_layout
-        if dmg.dsstore isa DSStoreTOML
-            dsstore_toml = render_template(dmg.dsstore.path, parameters)
-            dsstore = TOML.parse(dsstore_toml)
-        else
-            dsstore = dmg.dsstore
-        end
-        applications_link = true
-    else
-        dsstore = nothing
-        applications_link = false
-    end
 
-    return DmgPack.DMGLayout(bundle_name, info_plist, icon, launcher, dsstore, applications_link)
+    return DmgPack.AppLayout(; info_plist, icon, launcher)
 end
 
-function stage(dmg::DMG, destination; bundle_name = get_bundle_name(dmg), kwargs...)
+"""
+    volume_layout(config::AbstractDict; background = nothing, icon = nothing) -> DmgPack.VolumeLayout
 
-    layout = stage_layout(dmg; bundle_name, kwargs...)
-    DmgPack.stage(layout, destination)
+The Finder layout of a disk image from the `DS_Store.toml` format, i.e. a dictionary with string keys:
 
-    main_launcher = render_template(dmg.main_launcher, parameters(dmg))
-    main_path = joinpath(destination, bundle_name, "Contents/Libraries/main")
-    mkpath(dirname(main_path))
-    write(main_path, main_launcher)
-    chmod(main_path, 0o755)
+```toml
+app_position = [161, 150]            # icon of the application, whatever its name
+applications_position = [432, 150]   # the Applications link; false leaves the link out
+
+[icons]                              # optional; other items in the volume root
+"README.txt" = [300, 280]
+
+[".".bwsp]                           # window options, see DmgPack.DSStore.ViewConfig
+WindowBounds = [200, 120, 600, 360]
+
+[".".icvp]                           # icon view options, see DmgPack.DSStore.ViewConfig
+iconSize = 180.0
+```
+
+Every key is optional. The `"."` table has the structure of the root folder entry of a `.DS_Store`;
+a `backgroundType` in it is not used, since the background is the picture given as `background`.
+The background picture and the volume icon are project files rather than keys, `meta/dmg/background.tiff`
+and `meta/dmg/volume.icns`; they are passed in as `background` and `icon`.
+
+Files written for earlier versions follow the `.DS_Store` structure throughout. In those, a `[name]`
+table with an `Iloc` entry sets a position: `Applications` that of the link, a name ending in `.app`
+that of the application (the name itself is not used), and any other name an entry of `icons`.
+"""
+function volume_layout(config::AbstractDict; background = nothing, icon = nothing)
+
+    kw = Dict{Symbol, Any}()
+    icons = Pair{String, Any}[]
+    legacy = Dict{Symbol, Any}()
+
+    for (key, entry) in config
+        if key == "."
+            if get(get(entry, "icvp", Dict()), "backgroundType", 0) == 1
+                @warn "backgroundType = 1 (a plain color) is not carried by a volume layout; the default background is used"
+            end
+            kw[:view] = DmgPack.DSStore.ViewConfig(entry)
+        elseif key == "app_position"
+            kw[:app_position] = entry
+        elseif key == "applications_position"
+            kw[:applications_position] = entry === false ? nothing : entry
+        elseif key == "icons"
+            append!(icons, (String(name) => p for (name, p) in entry))
+        elseif key in ("background", "volume_icon")
+            file = key == "background" ? "background.tiff" : "volume.icns"
+            throw(ArgumentError("$key is not set in DS_Store.toml; place the file at meta/dmg/$file instead"))
+        elseif entry isa AbstractDict && haskey(entry, "Iloc")
+            if key == "Applications"
+                legacy[:applications_position] = entry["Iloc"]
+            elseif endswith(key, ".app")
+                legacy[:app_position] = entry["Iloc"]
+            else
+                push!(icons, String(key) => entry["Iloc"])
+            end
+        else
+            throw(ArgumentError("unrecognized volume layout entry $(repr(key))"))
+        end
+    end
+
+    return DmgPack.VolumeLayout(; legacy..., kw..., icons = sort!(icons; by = first), background, icon)
+end
+
+"""
+    volume_layout(dsstore::DSStoreTOML, parameters; background = nothing, icon = nothing) -> DmgPack.VolumeLayout
+
+Finder presentation of the disk image described by the `DS_Store.toml` template, rendered with
+`parameters`. See [`volume_layout(::AbstractDict)`](@ref) for the format.
+"""
+function volume_layout(dsstore::DSStoreTOML, parameters; kwargs...)
+    config = TOML.parse(render_template(dsstore.path, parameters))
+    return volume_layout(config; kwargs...)
+end
+
+"""
+    stage(dmg::DMG, app_stage::String; parameters = parameters(dmg))
+
+Write the application bundle skeleton into `app_stage`, the `.app` directory itself:
+`Contents/Info.plist`, `Contents/Resources/icon.icns`, the native launcher in `Contents/MacOS`
+and the rendered main launcher script in `Contents/Libraries/main`. The name of `app_stage` is
+the name the application is signed and packed under.
+
+See [`stage_volume`](@ref) for the Finder layout of the disk image around it.
+"""
+function stage(dmg::DMG, app_stage::String; parameters = parameters(dmg))
+
+    layout = stage_layout(dmg; parameters)
+    DmgPack.stage(layout, app_stage)
+
+    if !isnothing(dmg.main_launcher)
+        main_launcher = render_template(dmg.main_launcher, parameters)
+        main_path = joinpath(app_stage, "Contents/Libraries/main")
+        mkpath(dirname(main_path))
+        write(main_path, main_launcher)
+        chmod(main_path, 0o755)
+    end
 
     return
 end
 
+"""
+    stage_volume(dmg::DMG, root::String; bundle_name = <the *.app in root>, parameters = parameters(dmg))
+
+Write the Finder layout of the disk image into the volume root `root`, the directory that holds
+the staged `.app`:
+
+- the `Applications` link and the `.DS_Store` with the window options and icon positions, from
+  `DS_Store.toml`, or a ready-made `.DS_Store` (`dmg.dsstore` given as a path) copied as is;
+- the background picture `dmg.background` (`meta/dmg/background.tiff`), as `.background/background.tiff`;
+- the volume icon `dmg.volume_icon` (`meta/dmg/volume.icns`, by default the application's icon), as
+  `.VolumeIcon.icns`. macOS shows it only for images from `DmgPack.HFSPlusBackend`, so it is left
+  out with the xorriso backend.
+
+The icon of the application is placed under the name of the bundle found in `root`, and a
+background picture is referred to on the volume `"<APP_DISPLAY_NAME> Installer"`, the name
+[`bundle`](@ref) packs the image under.
+"""
+function stage_volume(dmg::DMG, root::String; bundle_name = nothing, parameters = parameters(dmg))
+
+    bundle_name = @something(bundle_name, DmgPack.find_bundle(root))
+    icon = volume_icon(dmg, joinpath(root, bundle_name, "Contents/Resources/icon.icns"))
+
+    if dmg.dsstore isa DSStoreTOML
+        layout = volume_layout(dmg.dsstore, parameters; dmg.background, icon)
+        DmgPack.stage(layout, root; bundle_name, volume_name = installer_volume_name(parameters))
+    else
+        # The link, picture and icon as for a generated layout, then Finder's own .DS_Store
+        DmgPack.stage(DmgPack.VolumeLayout(; dmg.background, icon), root; bundle_name)
+        cp(dmg.dsstore, joinpath(root, ".DS_Store"); force = true)
+    end
+
+    return
+end
+
+# The volume icon to stage: none for the xorriso backend, which cannot mark it for Finder; the
+# staged application icon `app_icon` when the volume icon is the application's icon.
+function volume_icon(dmg::DMG, app_icon::String)
+    (isnothing(dmg.volume_icon) || !(dmg.backend isa DmgPack.HFSPlusBackend)) && return nothing
+    dmg.volume_icon == dmg.icon && isfile(app_icon) && return app_icon
+    return dmg_icon(dmg.volume_icon)
+end
+
+# Name of the volume a DMG is packed under
+installer_volume_name(parameters) = parameters["APP_DISPLAY_NAME"] * " Installer"
+volume_name(dmg::DMG) = installer_volume_name(parameters(dmg.appinfo))
 
 function bundle(setup::Function, dmg::DMG, destination::String; compress = true, force = false, signer = nothing, verbose = false, parameters = parameters(dmg)) 
 
@@ -617,13 +745,16 @@ function bundle(setup::Function, dmg::DMG, destination::String; compress = true,
 
     @info "Initializing DMG staging layout..."
     if compress
-        app_stage = joinpath(mktempdir(), get_bundle_name(dmg))
-        full_layout = true
+        # The volume name is checked before anything is built
+        DmgPack.check_volume_name(dmg.backend, volume_name(dmg))
+        root = mktempdir()
+        app_stage = joinpath(root, get_bundle_name(dmg))
     else
         app_stage = destination
-        full_layout = false
     end
-    stage(dmg, dirname(app_stage); full_layout, bundle_name = basename(app_stage), parameters)
+
+    stage(dmg, app_stage; parameters)
+    compress && stage_volume(dmg, root; bundle_name = basename(app_stage), parameters)
     
     @info "Installing app into staging area..."
     setup(app_stage)
@@ -638,9 +769,7 @@ function bundle(setup::Function, dmg::DMG, destination::String; compress = true,
         
     if compress
         @info "Packaging staging area into DMG..."
-        installer_title = join([dmg.appinfo.app_display_name, "Installer"], " ")
-        DmgPack.pack(dirname(app_stage), destination; installer_title, dmg.compression, dmg.backend, verbose)
-
+        DmgPack.pack(root, destination; volume_name = volume_name(dmg), dmg.compression, dmg.backend, verbose)
     end
     
     return

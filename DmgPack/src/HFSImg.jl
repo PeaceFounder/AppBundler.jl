@@ -24,7 +24,7 @@ module HFSImg
 using Dates: Dates
 using Unicode: normalize
 
-export newfs_hfs, build_hfs
+export newfs_hfs, build_hfs   # , catalog
 
 const MiB = 1024^2
 const GiB = 1024^3
@@ -520,14 +520,18 @@ function write_dates_and_bsd!(r, o, date::UInt32, mode, uid, gid)
     return o
 end
 
+const kHasCustomIcon = 0x0400              # Finder flag: the folder (or volume) has a custom icon
+
 "HFSPlusCatalogFolder (88 bytes)."
-function folder_record(cnid, valence, date, mode, uid, gid)
+function folder_record(cnid, valence, date, mode, uid, gid; finderflags::UInt16 = 0x0000)
     r = zeros(UInt8, 88)
     o = wbe!(r, 0, UInt16(1))                  # kHFSPlusFolderRecord
     o = wbe!(r, o, UInt16(0))                  # flags
     o = wbe!(r, o, UInt32(valence))
     o = wbe!(r, o, UInt32(cnid))
-    write_dates_and_bsd!(r, o, date, mode, uid, gid)   # rest: FolderInfo, ExtendedFolderInfo, textEncoding = 0
+    o = write_dates_and_bsd!(r, o, date, mode, uid, gid)
+    # FolderInfo: frRect (8 bytes), then frFlags; the rest, ExtendedFolderInfo and textEncoding stay zero
+    wbe!(r, o + 8, finderflags)
     return r
 end
 
@@ -674,6 +678,42 @@ function scan_stage!(items, dir, parent::UInt32, nextid::Ref{UInt32})
     return count
 end
 
+# Scan `stage` and assign catalog node ids: root folder = 2, user items from 16, depth-first in
+# sorted name order. Returns the items, the number of items in the root and the next free id.
+function scan_stage(stage::AbstractString)
+    items = StageItem[]
+    nextid = Ref{UInt32}(16)
+    root_valence = scan_stage!(items, stage, UInt32(2), nextid)
+    return items, root_valence, nextid[]
+end
+
+# Used by DmgPack.bind_catalog!, which is disabled
+# # Seconds since 1970 an HFS+ date of `t` (Unix seconds) stands for: whole seconds, clamped to the HFS+ range
+# hfs_unix(t::Real) = Int(hfs_date(t)) - HFS_EPOCH
+#
+# """
+#     catalog(stage; timestamp = nothing) -> (; ids, dates, volume_date)
+#
+# What [`build_hfs`](@ref) records for the directory `stage`, without building the image:
+#
+# - `ids`: path relative to `stage` (with `/` separators) => catalog node id of each item
+# - `dates`: path => date of each item, in Unix seconds
+# - `volume_date`: date of the volume, in Unix seconds
+#
+# `timestamp` has the meaning it has for `build_hfs`. The root folder is not listed; its id is 2.
+# """
+# function catalog(stage::AbstractString; timestamp::Union{Nothing,Real,Dates.DateTime} = nothing)
+#     isdir(stage) || error("$stage is not a directory")
+#     forced = timestamp === nothing ? nothing : unix_time(timestamp)
+#     items, _, _ = scan_stage(stage)
+#     rel(it) = join(splitpath(relpath(it.path, stage)), '/')
+#     ids = Dict{String, UInt32}(rel(it) => it.cnid for it in items)
+#     dates = Dict{String, Int}(rel(it) => hfs_unix(forced === nothing ? it.st.mtime : forced) for it in items)
+#     volume_date = hfs_unix(forced !== nothing ? forced :
+#                            reduce(max, (it.st.mtime for it in items); init = stat(stage).mtime))
+#     return (; ids, dates, volume_date)
+# end
+
 function copy_file_into(dst::IOStream, src::AbstractString, n::Integer, buf::Vector{UInt8})
     open(src, "r") do io
         remaining = n
@@ -719,6 +759,10 @@ symlinks, hard links become separate copies. Owners are set to `uid`/`gid`
 Names that differ only by case (or by Unicode normalization) within one folder
 are rejected, since HFS+ is case-insensitive.
 
+With `custom_icon`, the root folder gets the Finder flag that makes macOS show
+`.VolumeIcon.icns` in the volume root as the icon of the volume. It defaults to whether that
+file exists in `stage`.
+
 Reproducibility: `timestamp` (Unix seconds or a UTC `DateTime`) forces the dates of
 every file, folder and link, and of the volume itself; with `nothing` each item keeps
 its own mtime and the volume gets the newest one. `uuid` is the 64-bit volume
@@ -729,7 +773,8 @@ Times before 1970 are stored as 1970 (macOS can't show earlier ones); HFS+ ends 
 function build_hfs(stage::AbstractString, img::AbstractString; volname::AbstractString = "untitled",
                    free_space::Integer = 0, blocksize::Integer = 4096, uid::Integer = 99, gid::Integer = 99,
                    timestamp::Union{Nothing,Real,Dates.DateTime} = nothing,
-                   uuid::Integer = rand(UInt64))
+                   uuid::Integer = rand(UInt64),
+                   custom_icon::Bool = isfile(joinpath(stage, ".VolumeIcon.icns")))
     isdir(stage) || error("$stage is not a directory")
     forced = timestamp === nothing ? nothing : unix_time(timestamp)
     datefor(st) = hfs_date(forced === nothing ? st.mtime : forced)
@@ -740,9 +785,7 @@ function build_hfs(stage::AbstractString, img::AbstractString; volname::Abstract
     rootst = stat(stage)
 
     # --- Scan the stage and assign catalog node IDs (root folder = 2, user items from 16)
-    items = StageItem[]
-    nextid = Ref{UInt32}(16)
-    root_valence = scan_stage!(items, stage, UInt32(2), nextid)
+    items, root_valence, nextcnid = scan_stage(stage)
 
     # --- Place file data contiguously, relative to the start of the data area
     data_blocks = 0
@@ -782,7 +825,8 @@ function build_hfs(stage::AbstractString, img::AbstractString; volname::Abstract
         recs = Tuple{UInt32,Vector{UInt16},Vector{UInt8},Vector{UInt8}}[]   # parent, fold, key, record
         add!(parent, name, fold, data) = (k = catalog_key(parent, name); push!(recs, (parent, fold, k, vcat(k, data))))
         # Root folder and its thread
-        add!(UInt32(1), vname, hfs_fold(vname), folder_record(2, root_valence, datefor(rootst), rootst.mode, uid, gid))
+        add!(UInt32(1), vname, hfs_fold(vname), folder_record(2, root_valence, datefor(rootst), rootst.mode, uid, gid;
+                                                              finderflags = custom_icon ? kHasCustomIcon : 0x0000))
         add!(UInt32(2), UInt16[], UInt16[], thread_record(3, UInt32(1), vname))
         for it in items
             fold = hfs_fold(it.name)
@@ -866,7 +910,7 @@ function build_hfs(stage::AbstractString, img::AbstractString; volname::Abstract
                            nextalloc = data_end < tail_start ? data_end : 0,
                            createdate = vdate, now = vdate, uuid = uuid_words,
                            filecount = length(items) - nfolders, foldercount = nfolders,
-                           nextcnid = nextid[],
+                           nextcnid = nextcnid,
                            forks = ((start = alloc_start, blocks = alloc_blocks, clump = alloc_blocks * bs),
                                     (start = ext_start,   blocks = ext_blocks,   clump = ext_clump),
                                     (start = cat_start,   blocks = cat_blocks,   clump = cat_bytes),

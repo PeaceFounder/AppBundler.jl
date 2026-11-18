@@ -20,6 +20,10 @@ end
 #     include("hfsimg.jl")
 # end
 
+@time @safetestset "DMG volume layout" begin
+    include("volume_layout.jl")
+end
+
 @time @safetestset "Bundling core tetsts" begin
     include("bundle.jl")
 end

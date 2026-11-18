@@ -25,9 +25,10 @@ shallow_signing = true
 hardened_runtime = true
 sandboxed_runtime = false
 compression = "lzma"
-backend = "xorriso"
+backend = "hfsplus"
 xorriso.hfsplus = false
 hfsplus.free_space = 0
+volume_icon = true
 
 [AppBundler.appimage]
 compression = "zstd"

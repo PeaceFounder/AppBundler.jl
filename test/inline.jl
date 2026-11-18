@@ -143,6 +143,21 @@ end
         @test be32(bytes, 5) == length(bytes)
     end
 
+    @testset "meta/dmg/volume.icns" begin
+        # Generated from the application icon
+        project = fresh_project()
+        main_inline(project, "meta/dmg/volume.icns", String[])
+        bytes = read(joinpath(project, "meta/dmg/volume.icns"))
+        @test String(bytes[1:4]) == "icns"
+        @test be32(bytes, 5) == length(bytes)
+
+        # ... or copied from the project's own icon.icns
+        project = fresh_project()
+        main_inline(project, "meta/dmg/icon.icns", String[])
+        main_inline(project, "meta/dmg/volume.icns", String[])
+        @test read(joinpath(project, "meta/dmg/volume.icns")) == read(joinpath(project, "meta/dmg/icon.icns"))
+    end
+
     @testset "meta/snap/icon.png" begin
         project = fresh_project()
         main_inline(project, "meta/snap/icon.png", String[])
@@ -160,6 +175,15 @@ end
         @test length(bytes) > 8
         @test be32(bytes, 1) == 1
         @test String(bytes[5:8]) == "Bud1"
+        @test isnothing(read(destination, AppBundler.DmgPack.DSStore.DSStoreLayout).backgroundImageAlias)
+
+        # With a background picture in the project, the DS_Store shows it
+        project = fresh_project()
+        mkpath(joinpath(project, "meta/dmg"))
+        write(joinpath(project, "meta/dmg/background.tiff"), "not really a picture")
+        main_inline(project, "meta/dmg/DS_Store", String[])
+        alias = read(joinpath(project, "meta/dmg/DS_Store"), AppBundler.DmgPack.DSStore.DSStoreLayout).backgroundImageAlias
+        @test alias.target.posix_path == "/.background/background.tiff"
     end
 
     @testset "$target" for target in ("meta/msix/certificate.pfx", "meta/dmg/certificate.pfx")
