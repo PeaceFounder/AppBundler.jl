@@ -10,7 +10,7 @@
 
 using Test
 import DmgPack: HFSImg
-import .HFSImg: build_hfs
+import .HFSImg: build_hfs, normal_mode
 import libdmg_hfsplus_jll: hfsplus
 using Unicode: normalize
 using Dates: DateTime, datetime2unix
@@ -200,8 +200,9 @@ end
 """
 Walk the stage and check the image through `hfsplus`: entry counts per folder, and for
 ASCII names mode, size (or valence, or link length) and, with `cat`, file contents.
+`mode` maps a staged mode to the one expected in the image.
 """
-function hfsplus_compare(img, sdir, path = "/"; cat = true, problems = String[])
+function hfsplus_compare(img, sdir, path = "/"; cat = true, mode = identity, problems = String[])
     note(msg) = (length(problems) < MAX_PROBLEMS && push!(problems, msg); nothing)
     listed, names = hfsplus_ls(img, path), readdir(sdir)
     length(listed) == length(names) || note("$path: $(length(listed)) listed, stage has $(length(names))")
@@ -211,12 +212,12 @@ function hfsplus_compare(img, sdir, path = "/"; cat = true, problems = String[])
         ip = path == "/" ? "/$n" : "$path/$n"
         e = get(listed, n, nothing)
         e === nothing && (note("$ip: not listed"); continue)
-        e[1] == st.mode & 0o177777 || note("$ip: mode $(string(e[1], base = 8))")
+        e[1] == mode(st.mode) & 0o177777 || note("$ip: mode $(string(e[1], base = 8))")
         if islink(st)
             e[2] == ncodeunits(readlink(p)) || note("$ip: link length $(e[2])")
         elseif isdir(st)
             e[2] == length(readdir(p)) || note("$ip: valence $(e[2])")
-            hfsplus_compare(img, p, ip; cat, problems)
+            hfsplus_compare(img, p, ip; cat, mode, problems)
         elseif e[2] != st.size
             note("$ip: size $(e[2]) ≠ $(st.size)")
         elseif cat && read(`$(hfsplus()) $img cat $ip`) != read(p)
@@ -291,10 +292,12 @@ img(name) = joinpath(TMP, name)
 
 @testset "build_hfs" verbose = true begin
 
+# The images built from STAGE keep its modes exactly (normalize_modes = false), which the read-back
+# checks compare; "Normalized modes" checks the default
 @testset "Build" begin
     make_stage(STAGE)
-    build_hfs(STAGE, img("test.img"); volname = VOLNAME, uuid = UUID_B, free_space = 8MiB)
-    build_hfs(STAGE, img("ts.img"); volname = VOLNAME, uuid = UUID_A, timestamp = TIMESTAMP)
+    build_hfs(STAGE, img("test.img"); volname = VOLNAME, uuid = UUID_B, free_space = 8MiB, normalize_modes = false)
+    build_hfs(STAGE, img("ts.img"); volname = VOLNAME, uuid = UUID_A, timestamp = TIMESTAMP, normalize_modes = false)
     v = volume_info(img("test.img"))
     @test (v.files, v.folders) == count_stage(STAGE)
     @test v.totalblocks * v.blocksize == filesize(img("test.img"))
@@ -302,18 +305,18 @@ end
 
 @testset "Reproducibility" begin
     b = img("b.img")
-    build_hfs(STAGE, b; volname = VOLNAME, uuid = UUID_A, timestamp = TIMESTAMP_UNIX)
+    build_hfs(STAGE, b; volname = VOLNAME, uuid = UUID_A, timestamp = TIMESTAMP_UNIX, normalize_modes = false)
     @test read(b) == read(img("ts.img"))                     # DateTime == Unix seconds
     copy_tree(STAGE, img("copy"))                            # new inodes and ctimes
-    build_hfs(img("copy"), b; volname = VOLNAME, uuid = UUID_A, timestamp = TIMESTAMP)
+    build_hfs(img("copy"), b; volname = VOLNAME, uuid = UUID_A, timestamp = TIMESTAMP, normalize_modes = false)
     @test read(b) == read(img("ts.img"))
 
     v = volume_info(img("ts.img"))
     @test v.create == v.modify == v.checked == TIMESTAMP_UNIX
     @test v.uuid == be_bytes(UUID_A)
-    build_hfs(STAGE, b; volname = VOLNAME, uuid = UUID_B, timestamp = TIMESTAMP)
+    build_hfs(STAGE, b; volname = VOLNAME, uuid = UUID_B, timestamp = TIMESTAMP, normalize_modes = false)
     @test only_uuid_differs(img("ts.img"), b)
-    build_hfs(STAGE, b; volname = VOLNAME, timestamp = TIMESTAMP)        # generated uuid
+    build_hfs(STAGE, b; volname = VOLNAME, timestamp = TIMESTAMP, normalize_modes = false)   # generated uuid
     @test only_uuid_differs(img("ts.img"), b)
     @test any(!iszero, volume_info(b).uuid)
     @test occursin("uuid", errmsg(() -> build_hfs(STAGE, b; uuid = 0)))
@@ -339,7 +342,7 @@ end
 
 @testset "Catalog with several index levels" begin
     stage = make_many_stage(img("many"))
-    build_hfs(stage, img("many.img"); volname = "Many")
+    build_hfs(stage, img("many.img"); volname = "Many", normalize_modes = false)
     v = volume_info(img("many.img"))
     nfiles, nfolders = count_stage(stage)
     @test (v.files, v.folders) == (nfiles, nfolders)
@@ -353,6 +356,13 @@ if Sys.isunix()
         @test isempty(hfsplus_compare(img("ts.img"), STAGE))
         @test isempty(hfsplus_compare(img("many.img"), img("many"); cat = false))
         @test read(`$(hfsplus()) $(img("many.img")) cat /flat/f_00999.txt`) == b"flat 999\n"
+    end
+
+    @testset "Normalized modes" begin
+        # The default records 755 or 644, whatever the staged modes, e.g. secret.txt's 600
+        build_hfs(STAGE, img("normal.img"); volname = VOLNAME, uuid = UUID_A, timestamp = TIMESTAMP)
+        @test isempty(hfsplus_compare(img("normal.img"), STAGE; mode = normal_mode))
+        @test read(img("normal.img")) != read(img("ts.img"))
     end
 end
 

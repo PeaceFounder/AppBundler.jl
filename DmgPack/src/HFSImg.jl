@@ -24,6 +24,20 @@ module HFSImg
 using Dates: Dates
 using Unicode: normalize
 
+"""
+    normal_mode(mode) -> UInt16
+
+The mode `build_hfs` records under `normalize_modes = true`: the type bits of `mode`, with permissions
+`755` for folders, symbolic links and files with any execute bit set, and `644` for other files. The
+image is then the same whatever the umask, and whichever system staged the files (Linux gives every
+symbolic link `777`, macOS applies the umask).
+"""
+function normal_mode(mode::Integer)
+    type = mode & 0o170000
+    executable = type != 0o100000 || mode & 0o111 != 0
+    return UInt16(type | (executable ? 0o755 : 0o644))
+end
+
 export newfs_hfs, build_hfs   # , catalog
 
 const MiB = 1024^2
@@ -747,14 +761,20 @@ unix_time(t::Dates.DateTime) = Dates.datetime2unix(t)       # DateTime is taken 
 
 """
     build_hfs(stage, img; volname = "untitled", free_space = 0, blocksize = 4096,
-              uid = 99, gid = 99, timestamp = nothing, uuid = generate_uuid())
+              uid = 99, gid = 99, timestamp = nothing, uuid = generate_uuid(), normalize_modes = true)
 
 Create `img` as an HFS+ volume containing the contents of the directory `stage`
 (replaces `newfs_hfs` + `hfsplus img addall stage`). The image is sized to fit
-exactly, plus `free_space` bytes. Every file is stored contiguously; permission
-bits and modification times (whole seconds) are preserved, symlinks are kept as
-symlinks, hard links become separate copies. Owners are set to `uid`/`gid`
-(99 = "unknown", which macOS maps to the current user).
+exactly, plus `free_space` bytes. Every file is stored contiguously; modification
+times (whole seconds) are preserved, symlinks are kept as symlinks, hard links
+become separate copies. Owners are set to `uid`/`gid` (99 = "unknown", which macOS
+maps to the current user).
+
+Permissions: with `normalize_modes` (the default), every item gets `755` or `644` by
+[`normal_mode`](@ref): `755` for folders, symlinks and files with an execute bit,
+`644` for other files. Staged permissions otherwise depend on the umask and on the
+system the files were staged on. With `normalize_modes = false`, each item keeps its
+staged permission bits.
 
 Names that differ only by case (or by Unicode normalization) within one folder
 are rejected, since HFS+ is case-insensitive.
@@ -767,17 +787,20 @@ Reproducibility: `timestamp` (Unix seconds or a UTC `DateTime`) forces the dates
 every file, folder and link, and of the volume itself; with `nothing` each item keeps
 its own mtime and the volume gets the newest one. `uuid` is the 64-bit volume
 identifier, the only random part of an image (see `generate_uuid`). Given the same
-stage contents, mtimes (or `timestamp`) and `uuid`, the image is byte-for-byte identical.
+stage contents, mtimes (or `timestamp`) and `uuid`, and with `normalize_modes`, the image is
+byte-for-byte identical.
 Times before 1970 are stored as 1970 (macOS can't show earlier ones); HFS+ ends in 2040.
 """
 function build_hfs(stage::AbstractString, img::AbstractString; volname::AbstractString = "untitled",
                    free_space::Integer = 0, blocksize::Integer = 4096, uid::Integer = 99, gid::Integer = 99,
                    timestamp::Union{Nothing,Real,Dates.DateTime} = nothing,
                    uuid::Integer = rand(UInt64),
+                   normalize_modes::Bool = true,
                    custom_icon::Bool = isfile(joinpath(stage, ".VolumeIcon.icns")))
     isdir(stage) || error("$stage is not a directory")
     forced = timestamp === nothing ? nothing : unix_time(timestamp)
     datefor(st) = hfs_date(forced === nothing ? st.mtime : forced)
+    modefor(st) = normalize_modes ? normal_mode(st.mode) : st.mode
     uuid_words = check_uuid(uuid)
     bs = Int(blocksize)
     (ispow2(bs) && bs >= 512) || error("block size must be a power of two ≥ 512, got $bs")
@@ -825,17 +848,17 @@ function build_hfs(stage::AbstractString, img::AbstractString; volname::Abstract
         recs = Tuple{UInt32,Vector{UInt16},Vector{UInt8},Vector{UInt8}}[]   # parent, fold, key, record
         add!(parent, name, fold, data) = (k = catalog_key(parent, name); push!(recs, (parent, fold, k, vcat(k, data))))
         # Root folder and its thread
-        add!(UInt32(1), vname, hfs_fold(vname), folder_record(2, root_valence, datefor(rootst), rootst.mode, uid, gid;
+        add!(UInt32(1), vname, hfs_fold(vname), folder_record(2, root_valence, datefor(rootst), modefor(rootst), uid, gid;
                                                               finderflags = custom_icon ? kHasCustomIcon : 0x0000))
         add!(UInt32(2), UInt16[], UInt16[], thread_record(3, UInt32(1), vname))
         for it in items
             fold = hfs_fold(it.name)
             if it.kind === :dir
-                add!(it.parent, it.name, fold, folder_record(it.cnid, it.valence, datefor(it.st), it.st.mode, uid, gid))
+                add!(it.parent, it.name, fold, folder_record(it.cnid, it.valence, datefor(it.st), modefor(it.st), uid, gid))
                 add!(it.cnid, UInt16[], UInt16[], thread_record(3, it.parent, it.name))
             else
                 n = cld(it.size, bs)
-                add!(it.parent, it.name, fold, file_record(it.cnid, datefor(it.st), it.st.mode, uid, gid, it.size,
+                add!(it.parent, it.name, fold, file_record(it.cnid, datefor(it.st), modefor(it.st), uid, gid, it.size,
                                                            data_start + it.start, n;
                                                            symlink = it.kind === :link))
                 add!(it.cnid, UInt16[], UInt16[], thread_record(4, it.parent, it.name))

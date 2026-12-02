@@ -46,7 +46,7 @@ Each name is given once. The application's name is the directory it is staged in
 - `pack(root, destination; volume_name, compression = :lzma, backend = HFSPlusBackend())`: build the disk image from a volume root. `volume_name` defaults to the bundle name, and `compression` is one of `:lzma`, `:bzip2`, `:zlib` and `:lzfse`.
 - `unpack(source, destination) -> (; volume_name)`: extract an image into a volume root that `pack` accepts again. Permissions and symbolic links are preserved.
 - `ImageBackend`, with two implementations:
-  - `HFSPlusBackend(; free_space, blocksize, uid, gid, timestamp, uuid)`, the default: an HFS+ volume built in Julia. With `timestamp` and `uuid` fixed, the image is reproducible byte for byte. It marks a volume icon so Finder shows it.
+  - `HFSPlusBackend(; free_space, blocksize, uid, gid, timestamp, uuid, normalize_modes = true)`, the default: an HFS+ volume built in Julia. It records permissions `755` for folders, symbolic links and executable files and `644` for other files, so that the image does not depend on the umask or on the system the volume root was staged on; `normalize_modes = false` keeps the staged permissions. With `timestamp` and `uuid` fixed, the image is reproducible byte for byte. It marks a volume icon so Finder shows it.
   - `XorrisoBackend(; hfsplus = false)`: an ISO 9660 image built by xorriso, optionally with an HFS+ tree (`hfsplus = true`). Volume names are limited to 32 characters, and the volume icon cannot be shown. `unpack` reads only HFS+ volumes, so it can't open a plain ISO image.
 
 ## Signing

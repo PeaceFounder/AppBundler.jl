@@ -6,6 +6,7 @@ import DmgPack
 using DmgPack: AppLayout, VolumeLayout, stage, sign, pack, unpack, generate_signer, launcher_stub,
                XorrisoBackend, HFSPlusBackend
 using DmgPack.Validation: validate, passed
+using DmgPack.HFSImg: normal_mode
 using Test
 
 function compare(root_a, root_b)
@@ -24,7 +25,8 @@ function compare(root_a, root_b)
                     @test islink(b) && readlink(a) == readlink(b)
                 else
                     isfile(a) && @test isfile(b) && !islink(b) && read(a) == read(b)
-                    @test string(filemode(a), base = 8) == string(filemode(b), base = 8)
+                    # As HFSPlusBackend normalizes them: the staged ones depend on the umask
+                    @test string(normal_mode(filemode(a)), base = 8) == string(normal_mode(filemode(b)), base = 8)
                 end
             end
         end

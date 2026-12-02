@@ -16,9 +16,9 @@ const FIXED = HFSPlusBackend(; uuid = UUID, timestamp = TIMESTAMP)
 
 # SHA-256 of the image below. `Base.hash` would not do: for a long array it looks at a sample of the
 # elements only, and its values change between Julia versions. The image depends on the versions of
-# the tools (the launcher stub, icon conversion, compression) and on the umask (022) the staged files
-# are written under; update this when one of those changes on purpose.
-const IMAGE_SHA256 = "7ffa5b780578e1dcb9963faa09f6b04436d664341c519407c4cc8f1d17ad5c9c"
+# the tools (the launcher stub, icon conversion, compression); update this when one of those changes
+# on purpose. It does not depend on the umask or on the system, as HFSPlusBackend normalizes modes.
+const IMAGE_SHA256 = "621485908d3fa29c3740c21b4929b5960df560e1f15ee9fd003dcae37e5fa390"
 
 const INFO_PLIST = """
 <?xml version="1.0" encoding="UTF-8"?>
