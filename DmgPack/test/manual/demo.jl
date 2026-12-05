@@ -97,7 +97,7 @@ const INFO_PLIST = """
 root = mktempdir()
 app = joinpath(root, "MyApp.app")
 
-stage(AppLayout(; info_plist = INFO_PLIST, icon, launcher = DmgPack.launcher_stub(Sys.ARCH)), app)
+stage(AppLayout(; info_plist = INFO_PLIST, icon, launcher = DmgPack.Utils.launcher_stub(Sys.ARCH)), app)
 install_app(app)
 
 # Self-signed; with a secure timestamp on macOS, where the image is validated, offline elsewhere
