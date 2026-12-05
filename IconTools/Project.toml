@@ -1,6 +1,6 @@
 name = "IconTools"
 uuid = "16dc48d6-ba94-4448-aa2d-4d14f88e6f7d"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["Janis Erdmanis <janiserdmanis@protonmail.ch>"]
 
 [deps]
