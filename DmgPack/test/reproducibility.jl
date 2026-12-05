@@ -3,7 +3,7 @@
 # inputs are fixed: the dates (`timestamp`) and the volume identifier (`uuid`).
 
 import DmgPack
-using DmgPack: AppLayout, VolumeLayout, stage, pack, unpack, HFSPlusBackend, launcher_stub
+using DmgPack: AppLayout, VolumeLayout, stage, pack, unpack, HFSPlusBackend
 using Dates
 using SHA
 using Test
