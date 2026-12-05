@@ -24,10 +24,7 @@ pack(root, "MyApp.dmg"; volume_name = "MyApp Installer")
 
 unpack("MyApp.dmg", mktempdir())                  # -> (; volume_name = "MyApp Installer")
 ```
-
-`using DmgPack` brings in the layout and signer types, `ViewConfig`, `generate_signer` and `launcher_stub`. The verbs `stage`, `pack`, `unpack`, `sign` and `validate` are public but not exported, since such generic names clash easily (AppBundler exports its own `stage`); import them as above. The image backends are public as well, as `DmgPack.HFSPlusBackend` and `DmgPack.XorrisoBackend`; `pack` uses `HFSPlusBackend()` unless told otherwise.
-
-Each name is given once. The application's name is the directory it is staged into, and the volume name is given to `pack`. `stage(::VolumeLayout, root)` refers a background picture to the bundle's name by default, and `pack` rebinds it if the volume ends up with another name.
+`using DmgPack` exports the layout and signer types, along with `ViewConfig`, `generate_signer` and `launcher_stub`. The main functions `stage`, `pack`, `unpack`, `sign` and `validate` are public but not exported, so call them with the module prefix, e.g. `DmgPack.pack`. The same goes for the image backends, `DmgPack.HFSPlusBackend` and `DmgPack.XorrisoBackend`, and `pack` uses `HFSPlusBackend()` by default.
 
 ## Layouts and staging
 
@@ -91,8 +88,8 @@ Other names in the module, such as `materialize_dsstore`, `find_bundle`, `clean_
 
 `Pkg.test()` runs the parser, layout, HFS+ and packing tests on any platform; the signing test needs the launcher artifact installed by `Pkg.build("DmgPack")`.
 
-`test/manual/finder_layout.jl` builds an image with the installer window of a real application and checks it against that application's `.DS_Store`. On macOS it opens the image in Finder, with a checklist of what to look for. The application it builds shows a dialog when launched.
+`test/manual/demo.jl` builds an image with the installer window of a real application and checks it against that application's `.DS_Store`. On macOS it opens the image in Finder, with a checklist of what to look for. The application it builds shows a dialog when launched.
 
 ```
-julia --project=DmgPack DmgPack/test/manual/finder_layout.jl [output.dmg] [background]
+julia --project=DmgPack DmgPack/test/manual/demo.jl [output.dmg] [background]
 ```
