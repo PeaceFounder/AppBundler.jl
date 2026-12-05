@@ -1,8 +1,8 @@
 # DmgPack
 
-Build macOS disk images (`.dmg`) for applications on any platform, without Xcode or `hdiutil`.
+Build macOS disk images (`.dmg`) on Linux, Windows, or macOS. No Xcode or `hdiutil` needed.
 
-DmgPack stages an application bundle and the installer window around it into a directory, the *volume root*, and packs that directory into a compressed disk image. Code signing uses [`rcodesign`](https://github.com/indygreg/apple-platform-rs), images are built with xorriso or a pure-Julia HFS+ writer, and compression uses [libdmg-hfsplus](https://github.com/planetbeing/libdmg-hfsplus). The installer window's `.DS_Store` is written in pure Julia.
+DmgPack offers tooling to stage a volume root that holds your app and to customize the installer's appearance. The `pack` command then turns the result into a `.dmg` using one of two backends: DMG/ISO, built with [xorriso](https://www.gnu.org/software/xorriso/), or DMG/HFS+, built with a pure-Julia writer that produces reproducible images. Apps are signed with [`rcodesign`](https://github.com/indygreg/apple-platform-rs), and images are compressed with [libdmg-hfsplus](https://github.com/planetbeing/libdmg-hfsplus).
 
 ## Example
 
