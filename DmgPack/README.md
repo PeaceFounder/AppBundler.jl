@@ -13,7 +13,7 @@ import DmgPack: stage, sign, pack, unpack
 root = mktempdir()
 app = joinpath(root, "MyApp.app")                 # the name the app is signed and packed under
 
-stage(AppLayout(; info_plist, icon = IconSource("icon.svg"), launcher = launcher_stub(:aarch64)), app)
+stage(AppLayout(; info_plist, icon = IconSource("icon.svg"), launcher = DmgPack.Utils.launcher_stub(:aarch64)), app)
 # ... install the application into app/Contents ...
 sign(app, generate_signer())
 

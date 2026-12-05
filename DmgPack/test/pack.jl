@@ -3,7 +3,7 @@
 # self-signed certificate taken as a Developer ID Application certificate.
 
 import DmgPack
-using DmgPack: AppLayout, VolumeLayout, stage, sign, pack, unpack, generate_signer, launcher_stub,
+using DmgPack: AppLayout, VolumeLayout, stage, sign, pack, unpack, generate_signer, Utils,
                XorrisoBackend, HFSPlusBackend
 using DmgPack.Validation: validate, passed
 using DmgPack.HFSImg: normal_mode
@@ -68,7 +68,7 @@ end
 
 root = mktempdir()
 app_stage = joinpath(root, "MyApp.app")
-stage(AppLayout(; info_plist = INFO_PLIST, icon = ICON, launcher = launcher_stub(:x86_64)), app_stage)
+stage(AppLayout(; info_plist = INFO_PLIST, icon = ICON, launcher = Utils.launcher_stub(:x86_64)), app_stage)
 install_app(app_stage)
 
 # Notarization needs a secure timestamp from Apple's time-stamp server, so validation does too;
