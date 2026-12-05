@@ -32,6 +32,7 @@ Xorriso_jll = "1.5"
 julia = "1.10"
 libdmg_hfsplus_jll = "0.5.0"
 rcodesign_jll = "0.29"
+julia = "1.10"
 
 [extras]
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
