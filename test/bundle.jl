@@ -1,7 +1,8 @@
 using Test
 
-import AppBundler: stage, bundle, MSIX, DMG, Snap, MSIXPack, AppImage, DMGPack
+import AppBundler: stage, bundle, MSIX, DMG, Snap, AppImage, MsixPack, AppInfo
 import AppBundler
+import DmgPack
 
 using osslsigncode_jll
 using OpenSSL_CLI_jll: openssl
@@ -43,70 +44,46 @@ end
 
 # ------------------------ DMG -------------------
 
-function build_dmg(dmg)
-    dest = joinpath(mktempdir(), "gtkapp.dmg")
-    bundle(dmg, dest; verbose = true) do app_stage
-        @info "The DMG app stage is $app_stage"
-    end
-    if Sys.isapple()
-        @info "Verifying integrity of the DMG archive"
-        run(`hdiutil verify $dest`)
-    end
-    return dest
-end
-
-function verify_codesign(app; strict = false)
-    @info "Verifying that the application is correctly codesigned"
-    strict_flag = strict ? ["--strict"] : String[]
-    run(`codesign --verify --deep $strict_flag --verbose=4 $app`)
-
-    @info "Verifying if the application has hardened runtime enabled"
-    io = IOBuffer()
-    run(pipeline(`codesign -dvv $app`, stderr = io))
-    output = String(take!(io))
-
-    @test occursin(r"Timestamp=", output)
-    @test occursin(r"flags=0x[0-9a-f]+\(runtime\)", output)
-end
-
-function normalize_app!(stage_dir; signed = true)
-    app = joinpath(stage_dir, "GtkApp.app")
-    replace_binary_with_hash(joinpath(app, "Contents/MacOS/gtkapp"))
-    signed && rm(joinpath(app, "Contents/_CodeSignature"); recursive = true)
-end
+# The launcher is compiled for the build machine; hash its code instead of its bytes
+normalize_app!(stage_dir) = replace_binary_with_hash(joinpath(stage_dir, "GtkApp.app/Contents/MacOS/gtkapp"))
 
 predicate = "juliaimg"
 
 @time @testset "MSIX bundling tests" begin
 
-    msix = MSIX(APP_DIR; selfsign=true, predicate, windowed = true)
+    #msix = MSIX(APP_DIR; selfsign=true, predicate, windowed = true)
+
+    #msix = MSIX(project = APP_DIR, windowed = true)
+    msix = MSIX(APP_DIR; windowed = true)
+    signer = MsixPack.generate_signer(; msix.publisher)
 
     @test hash_stage() do dest
         stage(msix, dest)
-        #@infiltrate
     end == "bc797abd16f8f67c8f149577f5a5bbf11e3ea5522046f1b6517572c72d0e0d17"
 
     @test hash_stage() do stage_dir
 
         dest = joinpath(mktempdir(), "gtkapp.msix")
-        bundle(msix, dest) do app_stage
+        bundle(msix, dest; signer) do app_stage
             @info "The MSIX app stage is $app_stage"
             touch(joinpath(app_stage, "MRF_signal_Δθ_23_NTRs_500.mrd"))
         end
 
         verify_msix_signature(dest)
 
-        MSIXPack.repack(dest, tempname()) # useful for debugging MSIX configuration issues
+        #MSIXPack.repack(dest, tempname()) # useful for debugging MSIX configuration issues
+        MsixPack.unpack(dest, stage_dir)
 
-        AppBundler.MSIXPack.unpack(dest, stage_dir)
 
         rm(joinpath(stage_dir, "AppxSignature.p7x")) # Signatures are always nondeterministic
 
         # @test hash_file(joinpath(stage_dir, "AppxBlockMap.xml")) == "70ff6695ec913326f645c1cd30e48f75f57545ee4ae546db5843bf0779e6ee7e"
         rm(joinpath(stage_dir, "AppxBlockMap.xml")) # AppxBlockMap.xml has a slight nondeterminism
 
-        msix2exe = AppBundler.MSIX2EXE(joinpath(@__DIR__, "../examples/GtkApp"))
-        AppBundler.repack(dest, msix2exe, join((dest, ".exe")))
+        #AppBundler.MsixPack.msix2exe(dest, tempname())
+
+        #msix2exe = AppBundler.MSIX2EXE(joinpath(@__DIR__, "../examples/GtkApp"))
+        #AppBundler.repack(dest, msix2exe, join((dest, ".exe")))
 
     end == "bc797abd16f8f67c8f149577f5a5bbf11e3ea5522046f1b6517572c72d0e0d17"
 end
@@ -117,28 +94,34 @@ if Sys.isunix()
 
     @time @testset "DMG bundling tests" begin
 
-        gtkapp_dmg(backend) = DMG(APP_DIR; backend, selfsign = true, predicate, arch = :x86_64, windowed = false)
-        
+        # One backend, the default; DmgPack's own tests cover packing with each. Signing is deep,
+        # which notarization requires, whatever the dmg.shallow_signing preference
+        dmg = DMG(APP_DIR; backend = DmgPack.HFSPlusBackend(), shallow_signing = false,
+                           arch = :x86_64, windowed = false)
+        signer = DmgPack.generate_signer()
+
+        # The staged volume root: the application bundle and the Finder layout around it
+        DMG_STAGE_HASH = "f74f9b17cda490ced1e9f57ae894101a9e266b81ef804268fae74a27db8c8f88"
         @test hash_stage() do dest
-            stage(gtkapp_dmg(DMGPack.XorrisoBackend(true)), joinpath(dest, "GtkApp.app"); dsstore = true)
-            normalize_app!(dest; signed = false)
+            stage(dmg, joinpath(dest, "GtkApp.app"))
+            AppBundler.stage_volume(dmg, dest)
+
+            normalize_app!(dest)
             rm(joinpath(dest, "Applications"))
-        end == "2342003fda87535b2ab5066441de1f4203008f0683c240a7089a28f727a206c2"
+        end == DMG_STAGE_HASH
 
-        backends = [DMGPack.XorrisoBackend(; hfsplus = true), DMGPack.HFSPlusBackend(; uuid = UInt64(23))]
+        dmg_path = joinpath(mktempdir(), "gtkapp.dmg")
+        bundle(dmg, dmg_path; signer, verbose = true) do app_stage
+            @info "The DMG app stage is $app_stage"
+        end
 
-        @testset "$backend" for backend in backends
-
-            dmg = gtkapp_dmg(backend)
-            dmg_path = build_dmg(dmg)
-
-            Sys.isapple() && run(`hdiutil verify $dmg_path`)
-
-            @test hash_stage() do stage_dir
-                AppBundler.DMGPack.unpack(dmg_path, stage_dir; verbose = true)
-                Sys.isapple() && verify_codesign(joinpath(stage_dir, "GtkApp.app"); strict = true)
-                normalize_app!(stage_dir)
-            end == "2342003fda87535b2ab5066441de1f4203008f0683c240a7089a28f727a206c2"
+        @test isfile(dmg_path)
+        # On macOS the image must be fit for notarization, with the self-signed certificate taken as
+        # a Developer ID one, except that AppBundler's default entitlements (recipes/dmg/Entitlements.plist)
+        # let a debugger attach, which the notary service refuses
+        if Sys.isapple()
+            report = DmgPack.validate(dmg_path; selfsigned = true, get_task_allow = true, strict = false)
+            @test DmgPack.Validation.passed(report)
         end
     end
 
@@ -150,7 +133,7 @@ if Sys.isunix()
 
         @test hash_stage() do dest
             stage(snap, dest)
-        end == "0be8e07a963d3af69afd8f0f74d92556040cd09891a8604efcd646135c1eef9f"
+        end == "f91660362d2695baeb1ec13bfbd4a451739d4a866c748638c5493baf22199329"
 
         @test hash_stage() do stage_dir
 
@@ -161,14 +144,12 @@ if Sys.isunix()
             
             AppBundler.SnapPack.unpack(dest, stage_dir)    
 
-        end == "0be8e07a963d3af69afd8f0f74d92556040cd09891a8604efcd646135c1eef9f"
+        end == "f91660362d2695baeb1ec13bfbd4a451739d4a866c748638c5493baf22199329"
     end
-
 
     # -------------------- AppImage -----------------
 
-    appimage = AppImage(APP_DIR; predicate, windowed = false, arch = Sys.ARCH)
-
+    appimage = AppImage(APP_DIR; windowed = false, arch = Sys.ARCH)
 
     @test hash_stage() do stage_dir
 

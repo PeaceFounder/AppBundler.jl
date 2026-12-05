@@ -39,14 +39,7 @@ AppBundler.print_help() # hide
 
 ## Preferences
 
-Parameters are read from `LocalPreferences.toml` and from `Project.toml` (for the module name and application version; `LocalPreferences.toml` can override these). The full list of available parameters is in `joinpath(pkgdir(AppBundler), "LocalPreferences.toml")`.
-
-To enable AppBundler preferences, add the following to your application's `Project.toml`; otherwise the preferences for `AppBundler` will not be registered:
-
-```toml
-[extras]
-AppBundler = "40eb83ae-c93a-480c-8f39-f018b568f472"
-```
+Parameters are read from `LocalPreferences.toml` and from `Project.toml` (for the module name and application version; `LocalPreferences.toml` can override these). The full list of available parameters and their defaults is in `joinpath(pkgdir(AppBundler), "LocalPreferences.toml")`. AppBundler reads the `[AppBundler]` section of `LocalPreferences.toml` directly, so the application's `Project.toml` does not need to list AppBundler. Run `appbundler status .` to see every parameter with its value and where it came from.
 
 A typical `LocalPreferences.toml` is short:
 
@@ -99,6 +92,7 @@ juliac.trim = true
 | `dmg.backend` | `xorriso` | Disk image backend: `xorriso` builds an ISO 9660 image, `hfsplus` builds an HFS+ image |
 | `dmg.xorriso.hfsplus` | `false` | Add an HFS+ filesystem to the image built by `xorriso` |
 | `dmg.hfsplus.free_space` | `0` | Extra free space in bytes to leave in the `hfsplus` image |
+| `dmg.volume_icon` | `true` | Give the mounted disk image the application's icon, or `meta/dmg/volume.icns` (`hfsplus` backend only) |
 
 **Bundler.** The `bundler` choice determines which recipe files are applied and which `juliaimg.*` or `juliac.*` parameters are relevant. `juliaimg.mainless` is intended for Julia distributions that launch `bin/julia` directly rather than calling an application `main`. `juliaimg.sysimg` only needs top-level packages — dependencies are baked in automatically. `juliaimg.selective_assets` requires modules to be in the sysimage, since it removes all source files from the bundle; with the `juliac` bundler, selective assets are always used.
 
@@ -167,7 +161,7 @@ AppBundler is designed for surgical customization through native file overrides.
 
 | Format | Directory | Files |
 |--------|-----------|-------|
-| DMG | `meta/dmg/` | `Entitlements.plist`, `Info.plist`, `DS_Store.toml`, `juliac_main.sh`, `juliaimg_main.sh` |
+| DMG | `meta/dmg/` | `Entitlements.plist`, `Info.plist`, `DS_Store.toml`, `background.tiff`, `volume.icns`, `juliac_main.sh`, `juliaimg_main.sh` |
 | MSIX | `meta/msix/` | `AppxManifest.xml`, `MSIXAppInstallerData.xml`, `resources.pri` |
 | Snap | `meta/snap/` | `snap.yaml`, `main.desktop`, `juliaimg_main.sh`, `juliaimg_configure.sh` |
 | All | `meta/` | `icon.png`, `icon.icns`, `startup.jl` (juliaimg only) |
@@ -194,7 +188,7 @@ Categories=Utility;
 
 The `{{#WINDOWED}}...{{/WINDOWED}}` / `{{^WINDOWED}}...{{/WINDOWED}}` pattern implements conditional logic driven by the `windowed` preference. When overriding a template, variables may be kept or replaced with static values.
 
-Some files are not installed directly into the bundle but are used as inputs during the build. `meta/dmg/Entitlements.plist` configures the sandbox baked into the signature of the main launcher, and `meta/dmg/DS_Store.toml` is a user-editable TOML representation of `.DS_Store` that is compiled into a binary `.DS_Store` before being placed in the DMG.
+Some files are not installed directly into the bundle but are used as inputs during the build. `meta/dmg/Entitlements.plist` configures the sandbox baked into the signature of the main launcher, and `meta/dmg/DS_Store.toml` is a user-editable TOML description of the installer window (window options, icon positions and an optional background picture) that is compiled into a binary `.DS_Store` before being placed in the DMG.
 
 ### Bundler-Specific Files
 

@@ -1,6 +1,6 @@
 using Test
 using AppBundler
-import AppBundler: inline, main_inline, DEFAULT_DIR, BINARY_TARGETS, TEMPLATE_TARGETS, GENERATED_TARGETS
+import AppBundler: inline, main_inline, DEFAULT_DIR, resolve
 
 const EXAMPLE_DIR = joinpath(pkgdir(AppBundler), "examples", "GLApp")
 
@@ -12,21 +12,22 @@ function fresh_project()
     return project
 end
 
-recipe(path) = joinpath(DEFAULT_DIR, path)
+#recipe(path) = joinpath(DEFAULT_DIR, path)
 
 const MUSTACHE_TAG = r"\{\{[^}]*\}\}"
 
+BINARY_TARGETS = [key for (key, rule) in AppBundler.RULES if rule.template == false && !isnothing(rule.default) ]
 
 @testset "Binary artifact inlining" begin
 
-    @testset "$target" for (target, source) in BINARY_TARGETS
+    @testset "$target" for target in BINARY_TARGETS
         project = fresh_project()
         #destination = inline(project, target; render = false)
         inline(project, target; render = false)
         
         destination = joinpath(project, target)
 
-        @test read(destination) == read(recipe(source))
+        @test read(destination) == read(resolve(target))
     end
 
     @testset "Existing destination requires force" begin
@@ -40,29 +41,32 @@ const MUSTACHE_TAG = r"\{\{[^}]*\}\}"
         @test read(destination, String) == "customised"
 
         inline(project, "meta/icon.png"; render = false, force = true)
-        @test read(destination) == read(recipe(BINARY_TARGETS["meta/icon.png"]))
+        @test read(destination) == read(resolve("meta/icon.png"))
     end
 end
 
 
+TEMPLATE_TARGETS = [key for (key, rule) in AppBundler.RULES if rule.template == true && !isnothing(rule.default)]
+
 @testset "Template rendering" begin
 
-    @testset "Raw copy: $target" for (target, source) in TEMPLATE_TARGETS
+    @testset "Raw copy: $target" for target in TEMPLATE_TARGETS
         project = fresh_project()
         inline(project, target; render = false)
         destination = joinpath(project, target)
-        @test read(destination, String) == read(recipe(source), String)
+        @test read(destination, String) == read(resolve(target), String)
     end
 
     # # CI workflows are skipped: GitHub Actions' own `${{ ... }}` syntax is not Mustache
-    meta_templates = sort!([target for target in keys(TEMPLATE_TARGETS) if startswith(target, "meta/")])
+    #meta_templates = sort!([target for target in keys(TEMPLATE_TARGETS) if startswith(target, "meta/")])
+    meta_templates = sort!([target for target in TEMPLATE_TARGETS if startswith(target, "meta/")])
 
     @testset "Rendered: $target" for target in meta_templates
         project = fresh_project()
         main_inline(project, target, String["--render"])
         destination = joinpath(project, target)
         content = read(destination, String)
-        raw = read(recipe(TEMPLATE_TARGETS[target]), String)
+        raw = read(resolve(target), String)
 
         @test !occursin(MUSTACHE_TAG, content)
         if occursin(MUSTACHE_TAG, raw)
@@ -139,6 +143,21 @@ end
         @test be32(bytes, 5) == length(bytes)
     end
 
+    @testset "meta/dmg/volume.icns" begin
+        # Generated from the application icon
+        project = fresh_project()
+        main_inline(project, "meta/dmg/volume.icns", String[])
+        bytes = read(joinpath(project, "meta/dmg/volume.icns"))
+        @test String(bytes[1:4]) == "icns"
+        @test be32(bytes, 5) == length(bytes)
+
+        # ... or copied from the project's own icon.icns
+        project = fresh_project()
+        main_inline(project, "meta/dmg/icon.icns", String[])
+        main_inline(project, "meta/dmg/volume.icns", String[])
+        @test read(joinpath(project, "meta/dmg/volume.icns")) == read(joinpath(project, "meta/dmg/icon.icns"))
+    end
+
     @testset "meta/snap/icon.png" begin
         project = fresh_project()
         main_inline(project, "meta/snap/icon.png", String[])
@@ -156,6 +175,15 @@ end
         @test length(bytes) > 8
         @test be32(bytes, 1) == 1
         @test String(bytes[5:8]) == "Bud1"
+        @test isnothing(read(destination, AppBundler.DmgPack.DSStore.DSStoreLayout).backgroundImageAlias)
+
+        # With a background picture in the project, the DS_Store shows it
+        project = fresh_project()
+        mkpath(joinpath(project, "meta/dmg"))
+        write(joinpath(project, "meta/dmg/background.tiff"), "not really a picture")
+        main_inline(project, "meta/dmg/DS_Store", String[])
+        alias = read(joinpath(project, "meta/dmg/DS_Store"), AppBundler.DmgPack.DSStore.DSStoreLayout).backgroundImageAlias
+        @test alias.target.posix_path == "/.background/background.tiff"
     end
 
     @testset "$target" for target in ("meta/msix/certificate.pfx", "meta/dmg/certificate.pfx")
