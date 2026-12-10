@@ -4,7 +4,13 @@ param(
 
     # Install in the console with Add-AppxPackage instead of handing the
     # package to the graphical App Installer.
-    [switch]$Console
+    [switch]$Console,
+
+    # With the graphical App Installer, wait until it has closed and the
+    # package is registered, instead of returning as soon as it is launched.
+    # Needed when the .msix is deleted once this script exits, as the
+    # self-extracting installer does with its temporary folder.
+    [switch]$Wait
 )
 
 $ErrorActionPreference = "Stop"
@@ -209,15 +215,18 @@ function Install-TrustedCertificate {
 # ----------------------------------------------------------------------
 #
 # App Installer is launched through the .msix file association and runs
-# detached, so this has to find its process, wait for it, and then confirm
-# that the package actually got registered.
+# detached. With -Wait, this finds its process, waits for it, and then
+# confirms that the package actually got registered; without, it returns
+# once App Installer is launched.
 
 function Install-MsixWindowed {
     param(
         [Parameter(Mandatory = $true)]
         [string]$Path,
 
-        [string]$IdentityName
+        [string]$IdentityName,
+
+        [switch]$Wait
     )
 
     # Note which App Installer instances are already running, so that if one is
@@ -230,6 +239,11 @@ function Install-MsixWindowed {
     Write-Host "Launching App Installer..."
 
     Start-Process -FilePath $Path
+
+    if (-not $Wait) {
+        Write-Host "App Installer launched; not waiting for the installation (pass -Wait for that)."
+        return
+    }
 
     # The SFX deletes the temp folder as soon as this script exits, so hold on
     # until App Installer has finished with the .msix.
@@ -370,7 +384,7 @@ if ($Console) {
     Add-AppxPackage -Path $Msix
 }
 else {
-    Install-MsixWindowed -Path $Msix -IdentityName $identityName
+    Install-MsixWindowed -Path $Msix -IdentityName $identityName -Wait:$Wait
 }
 
 exit 0

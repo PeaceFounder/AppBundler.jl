@@ -66,7 +66,8 @@ Either way, the package is trusted only on machines where its certificate has be
 A self-signed package installs only after its certificate is added to the trusted root authorities, which can be done manually from the package properties ([guide](https://www.advancedinstaller.com/install-test-certificate-from-msix.html)). To automate this, AppBundler provides `recipes/msix/bootstrap.ps1`, which extracts the certificate, trusts it, and launches the installer:
 
 ```powershell
-bootstrap.ps1 myapp.msix           # graphical installer
+bootstrap.ps1 myapp.msix           # graphical installer, returns once it is launched
+bootstrap.ps1 myapp.msix -Wait     # graphical installer, returns once the package is registered
 bootstrap.ps1 myapp.msix -Console  # console installation
 ```
 
@@ -78,7 +79,7 @@ irm https://example.com/install.ps1 | iex
 
 ## Installer EXE
 
-AppBundler can wrap the MSIX in a 7-Zip self-extracting executable. On launch it extracts the package and `bootstrap.ps1` to a temporary directory and runs `bootstrap.ps1 myapp.msix`.
+AppBundler can wrap the MSIX in a 7-Zip self-extracting executable. On launch it extracts the package and `bootstrap.ps1` to a temporary directory and runs `bootstrap.ps1 myapp.msix -Wait` (or `-Console`), so that the directory is kept until the installation has finished.
 
 Enable it with `-Dmsix2exe=true` or persistently with `msix2exe = true` in `LocalPreferences.toml`. Set `msix2exe_windowed = true` to launch the graphical installer after extraction.
 

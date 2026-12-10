@@ -20,6 +20,22 @@ p7zip_jll = "3f19e933-33d8-53b3-aaab-bd5110c3b7a0"
 IconTools = {path = "../IconTools"}
 
 [compat]
-Downloads = "1.7.0"
-Scratch = "1.3.0"
-p7zip_jll = "17.8.2"
+Base64 = "1"
+Dates = "1"
+Downloads = "1.6"
+IconTools = "0.1"
+Makemsix_jll = "1.7.241"
+OpenSSL_CLI_jll = "3.5"
+Random = "1"
+SHA = "0.7, 1"
+Scratch = "1.3"
+julia = "1.10"
+osslsigncode_jll = "2.9"
+p7zip_jll = "17"
+
+[extras]
+SafeTestsets = "1bc83da4-3b8d-516f-aca4-4fe02f6d838f"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test", "SafeTestsets"]

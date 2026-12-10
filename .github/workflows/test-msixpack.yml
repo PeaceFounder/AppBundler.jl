@@ -1,0 +1,39 @@
+name: Tests (MsixPack)
+
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+    paths:
+      - 'MsixPack/**'
+      - 'IconTools/**'
+      - '.github/workflows/test-msixpack.yml'
+
+jobs:
+  test:
+    name: MsixPack - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.13'
+      - uses: julia-actions/cache@v2
+      # On Windows, the tests also install the package with Add-AppxPackage and remove it again,
+      # which needs an administrator: GitHub's Windows runners are
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          project: MsixPack
+      - uses: julia-actions/julia-processcoverage@v1
+        with:
+          directories: MsixPack/src
+      - uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: lcov.info
+          flags: MsixPack
