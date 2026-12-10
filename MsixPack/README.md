@@ -1,0 +1,66 @@
+# MsixPack
+
+Build Windows app packages (`.msix`) on Linux, macOS, or Windows. No Windows SDK or `MakeAppx` needed.
+
+MsixPack offers tooling to stage a package root that holds your app, its manifest and its icons. The `pack` command then turns the result into an `.msix` with [makemsix](https://github.com/microsoft/msix-packaging), and `sign` signs it with [osslsigncode](https://github.com/mtrojnar/osslsigncode). Self-signed packages are installed with the bundled `bootstrap.ps1`, which trusts the certificate before handing the package to Windows.
+
+## Example
+
+```julia
+import MsixPack
+import MsixPack: MSIXLayout, IconSource, stage, pack, sign, unpack, generate_signer, subject
+
+signer = generate_signer()                        # a self-signed certificate, for testing
+
+root = mktempdir()
+# manifest: the text of AppxManifest.xml, with <Identity Publisher="$(subject(signer))" .../>
+stage(MSIXLayout(; manifest, assets = IconSource("icon.svg")), root)
+# ... install the application into root: the executable the manifest names, and its files ...
+
+pack(root, "MyApp.msix")
+sign("MyApp.msix", signer)
+
+unpack("MyApp.msix", mktempdir())
+```
+
+MsixPack exports nothing, so import the names you use or call them with the module prefix, e.g. `MsixPack.pack`.
+
+## Layouts and staging
+
+- `MSIXLayout(; manifest, assets, resources_pri, installer_data)`: the files that make a directory a package root:
+  - `manifest`: the contents of `AppxManifest.xml`;
+  - `assets`: the `Assets/` directory, either a path to a prepared one or an `IconSource` to generate it from. Defaults to the IconTools example icon;
+  - `resources_pri`: a `resources.pri` copied verbatim, which maps the asset names used in the manifest (e.g. `Assets\Square44x44Logo.png`) to their scaled variants. Defaults to the one in `assets/`, which fits the generated assets;
+  - `installer_data`: optional contents of `Msix.AppInstaller.Data/MSIXAppInstallerData.xml`, which brands the App Installer window.
+- `IconSource(path; plate = "#00000000")`: a `.png` or `.svg` from which the full set of MSIX icons is generated (tiles, store logo, splash screen and scaled variants). `plate` is the background of the store logo.
+- `stage(layout::MSIXLayout, root)`: write `AppxManifest.xml`, `Assets/`, `resources.pri` and the App Installer data into `root`. The application itself is then installed into `root` by the caller.
+
+## Packages
+
+- `pack(root, destination; publisher = nothing)`: build the `.msix` from a package root. With `publisher`, the `Publisher` attribute in the staged `AppxManifest.xml` is replaced first.
+- `unpack(source, destination)`: extract a package into a directory. `destination` is removed first.
+
+## Signing
+
+- `generate_signer(; path = tempname(), publisher = "O=AppBundler, C=XX, CN=AppBundler", validity_days = 365) -> PfxSigner`: a self-signed code-signing certificate with a random password, for testing.
+- `PfxSigner(path, publisher, password)`: a signer from a PKCS #12 certificate, with its subject as `publisher`.
+- `subject(signer)`: the publisher to put in the manifest's `<Identity Publisher="...">`. Windows installs a package only when it matches the subject of the certificate that signed it.
+- `sign(msix, signer)`: sign a package in place with `osslsigncode`.
+
+## Installing self-signed packages
+
+Windows installs a package only when its certificate is trusted. `assets/bootstrap.ps1` reads the certificate out of the package, adds it to `LocalMachine\TrustedPeople` (asking for elevation only when it is not there yet), and installs the package:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix           # App Installer, returns once it is launched
+powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Wait     # App Installer, returns once the package is registered
+powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Console  # Add-AppxPackage, in the console
+```
+
+## Tests
+
+`test/manual/demo.jl` builds a package with the API above, numbered with a build counter so that each build installs as an update, and on Windows installs it with `bootstrap.ps1` through App Installer, with a checklist of what to look for. Its entry point is `PsfLauncher64.exe` from Microsoft's [Package Support Framework](https://github.com/microsoft/MSIX-PackageSupportFramework), downloaded from NuGet, which starts the system's PowerShell in the package with a script that prints where it runs from and the package's identity.
+
+```
+julia --project=MsixPack MsixPack/test/manual/demo.jl [MyApp.msix]
+```
