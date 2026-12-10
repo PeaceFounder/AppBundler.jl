@@ -199,13 +199,15 @@ function pack(msix, bootstrap, output_exe; title = "MyApp Installer", console = 
     end
 
     window_style = console ? "" : "-WindowStyle Hidden"
-    console_flag = console ? " -Console" : ""
+    # The SFX deletes its temporary folder, and the .msix in it, once the script exits: so the
+    # graphical installer has to be waited for
+    mode_flag = console ? " -Console" : " -Wait"
 
     run_program = string(
         "powershell.exe -NoProfile $window_style -ExecutionPolicy Bypass",
         " -File \"%%T\\", basename(bootstrap), "\"",
         " \"%%T\\", basename(msix), "\"",
-        console_flag
+        mode_flag
     )
 
     #stub    = extract_stub()
