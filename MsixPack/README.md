@@ -59,10 +59,6 @@ powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Console  # Ad
 
 From Julia on Windows, `MsixPack.Utils.install(msix; console = false, wait = false)` runs the same script.
 
-## Third-party binaries
-
-`deps/build.jl` downloads the Windows binaries that MsixPack puts into packages and installers: the [LZMA SDK](https://github.com/ip7z/7zip/releases), for the 7-Zip installer module `7zSD.sfx`, and Microsoft's Package Support Framework, from NuGet, for `PsfLauncher64.exe`. Each download is checked against a pinned SHA-256, and the files used are extracted into a scratch space, `MsixPack.Utils.build_dir()`. It runs when MsixPack is added; for a checkout, or after changing a version in `deps/build.jl`, run `Pkg.build("MsixPack")`. `Downloads`, `SHA` and `TOML` are needed only there, as the `build` target in `Project.toml`.
-
 ## Utilities
 
 `MsixPack.Utils` holds helpers that sit around the core API:
