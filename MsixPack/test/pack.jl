@@ -8,7 +8,7 @@
 
 import MsixPack
 using MsixPack: MSIXLayout, stage, pack, sign, unpack, generate_signer, subject
-using MsixPack.Utils: install_launcher_stub, ensure_windows_compatability, validate, msix2exe
+using MsixPack.Utils: install_launcher_stub, ensure_windows_compatability, validate, msix2exe, POWERSHELL
 using MsixPack.Utils.WinSubsystem: read_current_subsystem, change_subsystem_inplace, SUBSYSTEM_CONSOLE, SUBSYSTEM_WINDOWS_GUI
 using Test
 
@@ -42,8 +42,6 @@ manifest(publisher) = """
   </Capabilities>
 </Package>
 """
-
-const POWERSHELL = raw"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 const MAIN = raw"""
 Write-Host "Hello World"
@@ -114,6 +112,24 @@ end
 
     change_subsystem_inplace(launcher; subsystem_flag = subsystem)
     @test read(launcher) == original
+end
+
+@testset "Assets from a directory or an icon" begin
+    # The Assets/ generated from the default icon, staged again as a prepared directory
+    prepared = joinpath(root, "Assets")
+    other = mktempdir()
+    stage(MSIXLayout(; manifest = manifest(subject(signer)), assets = prepared), other)
+    @test readdir(joinpath(other, "Assets")) == readdir(prepared)
+    @test all(read(joinpath(other, "Assets", f)) == read(joinpath(prepared, f)) for f in readdir(prepared))
+
+    # The plate is the background of the store logo only
+    purple = mktempdir()
+    stage(MSIXLayout(; manifest = manifest(subject(signer)), store_icon_plate = "#800080"), purple)
+    @test read(joinpath(purple, "Assets", "StoreLogo.scale-100.png")) != read(joinpath(prepared, "StoreLogo.scale-100.png"))
+    @test read(joinpath(purple, "Assets", "Square44x44Logo.scale-100.png")) == read(joinpath(prepared, "Square44x44Logo.scale-100.png"))
+
+    @test_throws ArgumentError stage(MSIXLayout(; manifest = "", assets = joinpath(root, "AppxManifest.xml")), mktempdir())
+    @test_throws ArgumentError stage(MSIXLayout(; manifest = "", assets = joinpath(root, "missing.png")), mktempdir())
 end
 
 msix = joinpath(mktempdir(), "MyApp.msix")

@@ -306,6 +306,9 @@ function json_string(s::AbstractString)
     return String(take!(io))
 end
 
+# The system's Windows PowerShell, as PSF expands it
+const POWERSHELL = raw"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+
 """
     windows_quote(arg) -> String
 

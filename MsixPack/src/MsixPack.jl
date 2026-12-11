@@ -111,41 +111,49 @@ function sign(destination, signer::PfxSigner; unsigned_msix = tempname())
 end
 
 
-"""
-    IconSource(path; plate = "#00000000")
+const ICON_EXTENSIONS = (".png", ".svg")
 
-Source image (`.svg`, `.png`) from which the MSIX `Assets/` directory is generated.
-`plate` is the store tile background. Requires `using IconTools`.
-"""
-struct IconSource
-    path::String
-    store_icon_plate::String
-end
-IconSource(path; plate = "#00000000") = IconSource(path, plate)
+# Assets/ from `path`: a directory is copied as it is, a .png or .svg is the icon the full set of
+# MSIX icons is generated from
+function materialize_assets(path::String, destination; store_icon_plate)
 
-
-function materialize(path::String, destination)
-    mkpath(dirname(destination))
-    cp(path, destination)
-    return
-end
-
-function materialize(source::IconSource, destination)
-
-    img = IconTools.load(source.path)
-    mkpath(destination)
-    for (file, icon) in IconTools.tomsix(img; source.store_icon_plate)
-        IconTools.save(joinpath(destination, file), icon)
+    if isdir(path)
+        cp(path, destination)
+    elseif isfile(path) && lowercase(splitext(path)[2]) in ICON_EXTENSIONS
+        img = IconTools.load(path)
+        mkpath(destination)
+        for (file, icon) in IconTools.tomsix(img; store_icon_plate)
+            IconTools.save(joinpath(destination, file), icon)
+        end
+    elseif isfile(path)
+        throw(ArgumentError("assets must be a prepared Assets/ directory or a .png or .svg icon, got $path"))
+    else
+        throw(ArgumentError("assets: $path does not exist"))
     end
-    
+
     return
 end
 
+"""
+    MSIXLayout(; manifest, assets, store_icon_plate = "#f3f3f3", resources_pri, installer_data)
+
+The files that make a directory a package root, written by [`stage`](@ref):
+
+- `manifest`: the contents of `AppxManifest.xml`
+- `assets`: a prepared `Assets/` directory, copied as it is, or a `.png` or `.svg` icon from which
+  the full set of MSIX icons is generated. Defaults to the IconTools example icon
+- `store_icon_plate`: background of the generated store logo, the icon App Installer shows; unused
+  for a prepared directory
+- `resources_pri`: a `resources.pri` copied verbatim; defaults to the one in `assets/`, which fits
+  the generated icons
+- `installer_data`: optional contents of `Msix.AppInstaller.Data/MSIXAppInstallerData.xml`
+"""
 Base.@kwdef struct MSIXLayout
-    manifest::String                                # AppxManifest.xml contents
-    assets::Union{String,IconSource} = IconSource(joinpath(pkgdir(IconTools), "assets/icon.png"), "#f3f3f3")                # prepared Assets/ dir, or source to generate from
-    resources_pri::Union{String,Nothing} = joinpath(dirname(@__DIR__), "assets/resources.pri")  # path, copied verbatim
-    installer_data::Union{String,Nothing} = nothing # MSIXAppInstallerData.xml contents
+    manifest::String
+    assets::String = joinpath(pkgdir(IconTools), "assets/icon.png")
+    store_icon_plate::String = "#f3f3f3"
+    resources_pri::Union{String,Nothing} = joinpath(dirname(@__DIR__), "assets/resources.pri")
+    installer_data::Union{String,Nothing} = nothing
 end
 
 # One could also load the MSIXLayout from existing packaging
@@ -156,7 +164,7 @@ function stage(msix::MSIXLayout, destination)
         mkdir(destination)
     end
 
-    materialize(msix.assets, joinpath(destination, "Assets"))
+    materialize_assets(msix.assets, joinpath(destination, "Assets"); msix.store_icon_plate)
 
     write(joinpath(destination, "AppxManifest.xml"), msix.manifest)
 

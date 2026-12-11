@@ -33,8 +33,8 @@
 #     certutil -delstore TrustedPeople <thumbprint printed by the bootstrap script>
 
 import MsixPack
-using MsixPack: MSIXLayout, IconSource, stage, pack, sign, generate_signer, subject
-using MsixPack.Utils: install_launcher_stub, install
+using MsixPack: MSIXLayout, stage, pack, sign, generate_signer, subject
+using MsixPack.Utils: install_launcher_stub, install, POWERSHELL
 
 # Prints the folder MyApp runs from and the package identity it runs with, then waits for Enter
 const MAIN = raw"""
@@ -105,10 +105,9 @@ version = "1.0.0.$build"
 const ICON = normpath(joinpath(@__DIR__, "..", "..", "..", "IconTools", "assets", "icon.png"))
 
 root = mktempdir()
-stage(MSIXLayout(; manifest = manifest(subject(signer), version), assets = IconSource(ICON; plate = "#f3f3f3")), root)
+stage(MSIXLayout(; manifest = manifest(subject(signer), version), assets = ICON, store_icon_plate = "#f3f3f3"), root)
 
 # The application: PsfLauncher64.exe, which starts main.ps1 with PowerShell
-POWERSHELL = raw"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 install_launcher_stub(root, `$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File %MsixPackageRoot%\\main.ps1`; id = "MyApp")
 write(joinpath(root, "main.ps1"), MAIN)
 

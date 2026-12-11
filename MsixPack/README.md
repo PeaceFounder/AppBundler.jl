@@ -8,13 +8,13 @@ MsixPack offers tooling to stage a package root that holds your app, its manifes
 
 ```julia
 import MsixPack
-import MsixPack: MSIXLayout, IconSource, stage, pack, sign, unpack, generate_signer, subject
+import MsixPack: MSIXLayout, stage, pack, sign, unpack, generate_signer, subject
 
 signer = generate_signer()                        # a self-signed certificate, for testing
 
 root = mktempdir()
 # manifest: the text of AppxManifest.xml, with <Identity Publisher="$(subject(signer))" .../>
-stage(MSIXLayout(; manifest, assets = IconSource("icon.svg")), root)
+stage(MSIXLayout(; manifest, assets = "icon.svg"), root)
 # ... install the application into root: the executable the manifest names, and its files ...
 
 pack(root, "MyApp.msix")
@@ -27,12 +27,12 @@ MsixPack exports nothing, so import the names you use or call them with the modu
 
 ## Layouts and staging
 
-- `MSIXLayout(; manifest, assets, resources_pri, installer_data)`: the files that make a directory a package root:
+- `MSIXLayout(; manifest, assets, store_icon_plate = "#f3f3f3", resources_pri, installer_data)`: the files that make a directory a package root:
   - `manifest`: the contents of `AppxManifest.xml`;
-  - `assets`: the `Assets/` directory, either a path to a prepared one or an `IconSource` to generate it from. Defaults to the IconTools example icon;
+  - `assets`: a path. A directory is a prepared `Assets/`, copied as it is; a `.png` or `.svg` file is the icon from which the full set of MSIX icons is generated (tiles, store logo, splash screen and scaled variants). Defaults to the IconTools example icon;
+  - `store_icon_plate`: the background of the generated store logo, which App Installer shows. Unused for a prepared directory;
   - `resources_pri`: a `resources.pri` copied verbatim, which maps the asset names used in the manifest (e.g. `Assets\Square44x44Logo.png`) to their scaled variants. Defaults to the one in `assets/`, which fits the generated assets;
   - `installer_data`: optional contents of `Msix.AppInstaller.Data/MSIXAppInstallerData.xml`, which brands the App Installer window.
-- `IconSource(path; plate = "#00000000")`: a `.png` or `.svg` from which the full set of MSIX icons is generated (tiles, store logo, splash screen and scaled variants). `plate` is the background of the store logo.
 - `stage(layout::MSIXLayout, root)`: write `AppxManifest.xml`, `Assets/`, `resources.pri` and the App Installer data into `root`. The application itself is then installed into `root` by the caller.
 
 ## Packages
@@ -52,11 +52,12 @@ MsixPack exports nothing, so import the names you use or call them with the modu
 Windows installs a package only when its certificate is trusted. `assets/bootstrap.ps1` reads the certificate out of the package, adds it to `LocalMachine\TrustedPeople` (asking for elevation only when it is not there yet), and installs the package:
 
 ```powershell
-powershell bootstrap.ps1 MyApp.msix           # App Installer, returns once it is launched
-powershell bootstrap.ps1 MyApp.msix -Wait     # App Installer, returns once the package is registered
-powershell bootstrap.ps1 MyApp.msix -Console  # Add-AppxPackage, in the console
+powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix           # App Installer, returns once it is launched
+powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Wait     # App Installer, returns once the package is registered
+powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Console  # Add-AppxPackage, in the console
 ```
-Alternativelly use `Utils.install(msix; console = true, wait = false)`. 
+
+From Julia on Windows, `MsixPack.Utils.install(msix; console = false, wait = false)` runs the same script.
 
 ## Third-party binaries
 
@@ -74,7 +75,9 @@ Alternativelly use `Utils.install(msix; console = true, wait = false)`.
 
 ## Tests
 
-`test/manual/demo.jl` builds a package with the API above, numbered with a build counter so that each build installs as an update, and on Windows installs it with `bootstrap.ps1` through App Installer, with a checklist of what to look for. Its entry point is `PsfLauncher64.exe` from Microsoft's [Package Support Framework](https://github.com/microsoft/MSIX-PackageSupportFramework), downloaded from NuGet, which starts the system's PowerShell in the package with a script that prints where it runs from and the package's identity.
+`test/runtests.jl` runs on Linux, macOS and Windows; run `Pkg.build("MsixPack")` first, for the binaries from `deps/build.jl`. `test/pack.jl` stages a package as the demo below does, checks its paths for Windows and switches the launcher's subsystem, then packs, signs and unpacks it and verifies the signature with `osslsigncode`. On Windows it also installs and removes the package with `validate`. Last, it wraps the package into an installer with `msix2exe`. `test/readme.jl` runs the example above.
+
+`test/manual/demo.jl` builds a package with the API above, numbered with a build counter so that each build installs as an update, and on Windows installs it with `bootstrap.ps1` through App Installer, with a checklist of what to look for. Its entry point is `PsfLauncher64.exe` from Microsoft's [Package Support Framework](https://github.com/microsoft/MSIX-PackageSupportFramework), which starts the system's PowerShell in the package with a script that prints where it runs from and the package's identity.
 
 ```
 julia --project=MsixPack MsixPack/test/manual/demo.jl [MyApp.msix]
