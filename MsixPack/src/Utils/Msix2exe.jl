@@ -1,37 +1,17 @@
 module Msix2exe
 
-using Scratch: @get_scratch!
 using p7zip_jll
-using Downloads
-using SHA
 
-# ---------------------------------------------------------------------------
-# Inputs
-# ---------------------------------------------------------------------------
+import ..build_asset
 
-#const MSIX_PATH      = joinpath(@__DIR__, "qmlapp.msix")
-#const MSIX_PATH      = joinpath(homedir(), "Downloads", "jumbo-26.8.8-x86_64.msix")
-#const BOOTSTRAP_PATH = joinpath(@__DIR__, "bootstrap.ps1")
-#const OUTPUT_EXE     = joinpath(@__DIR__, "MyAppSetup7z.exe")
+"""
+    default_stub() -> String
 
-# LZMA SDK, from the official ip7z GitHub releases.
-const SDK_VERSION = "26.02"
-const SDK_FILE    = "lzma2602.7z"
-const SDK_URL     = "https://github.com/ip7z/7zip/releases/download/$SDK_VERSION/$SDK_FILE"
-const SDK_SHA256  = "2878c85f5f43a4a4e0952b1fd4e5fe097c1c143997a8047c7e1e788892aa9357"
-
-# The installer module. bin/7zS2.sfx and bin/7zS2con.sfx are the "small" SFX
-# variants built from C/Util/SfxSetup and do not read this config format.
-# Note 7zSD.sfx is a 32-bit GUI PE linked against msvcrt.dll; it runs on x64
-# via WoW64 and on ARM64 via x86 emulation.
-const SFX_MEMBER = "bin/7zSD.sfx"
-
-# Skip the download by pointing at a stub you already have.
-const SFX_LOCAL = ""
-
-sfx_cache() = @get_scratch!("sfx-cache")
-
-#const CACHE_DIR = joinpath(, ".sfx-cache")
+The 7-Zip installer module, `7zSD.sfx` from the LZMA SDK, as prepared by `deps/build.jl`. It reads
+the config block written by `sfx_config`; note that it is a 32-bit GUI executable linked against
+msvcrt.dll, which runs on x64 through WoW64 and on ARM64 under x86 emulation.
+"""
+default_stub() = build_asset("7zSD.sfx")
 
 # ---------------------------------------------------------------------------
 # Installer config
@@ -93,62 +73,6 @@ sevenzip_out(args::Cmd) = p7zip() do exe
 end
 
 # ---------------------------------------------------------------------------
-# Obtaining the stub
-# ---------------------------------------------------------------------------
-
-function fetch_sdk()
-    #mkpath(CACHE_DIR)
-    #dest = joinpath(CACHE_DIR, SDK_FILE)
-    dest = joinpath(sfx_cache(), SDK_FILE)
-
-    if !isfile(dest)
-        @info "downloading LZMA SDK" SDK_URL
-        Downloads.download(SDK_URL, dest)
-    end
-
-    got = bytes2hex(open(sha256, dest))
-    if isempty(SDK_SHA256)
-        @warn "SDK is not pinned; set SDK_SHA256 before shipping" sha256 = got
-    elseif got != lowercase(SDK_SHA256)
-        rm(dest; force = true)
-        error("""
-              SHA256 mismatch for $SDK_FILE
-                expected: $(lowercase(SDK_SHA256))
-                actual:   $got
-              Cached copy deleted. If you bumped SDK_VERSION, update SDK_SHA256.
-              """)
-    end
-    return dest
-end
-
-function extract_stub()
-    if !isempty(SFX_LOCAL)
-        isfile(SFX_LOCAL) || error("SFX_LOCAL does not exist: $SFX_LOCAL")
-        @info "using local stub" SFX_LOCAL
-        return read(SFX_LOCAL)
-    end
-
-    sdk = fetch_sdk()
-    dir = mktempdir()
-
-    # `e` flattens, so bin/7zSD.sfx lands as 7zSD.sfx. A filter that matches
-    # nothing still exits 0, hence the explicit isfile check below.
-    sevenzip(`e -y -o$dir $sdk $SFX_MEMBER`)
-
-    stub = joinpath(dir, basename(SFX_MEMBER))
-    if !isfile(stub)
-        error("""
-              $SFX_MEMBER not found in $SDK_FILE. Archive contents:
-
-              $(sevenzip_out(`l $sdk`))
-              """)
-    end
-    @info "using SFX module" SFX_MEMBER bytes = filesize(stub)
-    #return read(stub)
-    return stub
-end
-
-# ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
 
@@ -191,7 +115,7 @@ function verify(exe::AbstractString, expected::Vector{String})
     occursin("Method = Copy", out) || @warn "payload is not store-only"
 end
 
-function pack(msix, bootstrap, output_exe; title = "MyApp Installer", console = true, sfx_stub = extract_stub())
+function pack(msix, bootstrap, output_exe; title = "MyApp Installer", console = true, sfx_stub = default_stub())
 
     inputs = String[bootstrap, msix]
     for p in inputs
@@ -210,7 +134,6 @@ function pack(msix, bootstrap, output_exe; title = "MyApp Installer", console = 
         mode_flag
     )
 
-    #stub    = extract_stub()
     config  = sfx_config(; title, run_program)
     payload = make_payload(inputs)
 

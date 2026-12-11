@@ -1,10 +1,23 @@
 module Utils
 
+using Scratch: get_scratch!
+
+"""
+    build_dir() -> String
+
+The scratch space into which `deps/build.jl` puts the third-party Windows binaries: `7zSD.sfx`
+from the LZMA SDK, and the Package Support Framework in `psf/`.
+"""
+build_dir() = get_scratch!(Base.moduleroot(@__MODULE__), "build")
+
+function build_asset(name)
+    path = joinpath(build_dir(), name)
+    ispath(path) || error("$name is not in $(build_dir()); run `import Pkg; Pkg.build(\"MsixPack\")`")
+    return path
+end
+
 include("WinSubsystem.jl")
 include("Msix2exe.jl")
-
-import Downloads, SHA, p7zip_jll
-using Scratch: @get_scratch!
 
 # MsixPack/assets: bootstrap.ps1 and resources.pri
 const ASSETS = joinpath(dirname(dirname(@__DIR__)), "assets")
@@ -181,8 +194,8 @@ directory and runs the bootstrap script with the extracted MSIX archive as its a
 # Keyword Arguments
 - `bootstrap`: the PowerShell script run after extraction; defaults to `assets/bootstrap.ps1`
 - `windowed = false`: install with the graphical App Installer instead of `Add-AppxPackage` in a console
-- `sfx_stub`: path to the 7-Zip SFX module; by default extracted from the LZMA SDK, which is downloaded
-  and cached on first use
+- `sfx_stub`: path to the 7-Zip SFX module; by default `7zSD.sfx` from the LZMA SDK, as prepared by
+  `deps/build.jl`
 - `title = "Installer"`: title of the installer window
 - `force = false`: If `true`, remove an existing file at `destination` before creating the installer
 
@@ -194,7 +207,7 @@ MsixPack.Utils.msix2exe("MyApplication.msix", "MyApplication.exe"; windowed = tr
 function msix2exe(msix_archive::String, destination::String;
                   bootstrap::String = bootstrap_script(),
                   windowed::Bool = false,
-                  sfx_stub::String = Msix2exe.extract_stub(),
+                  sfx_stub::String = Msix2exe.default_stub(),
                   title::String = "Installer",
                   force = false)
 
@@ -235,8 +248,9 @@ end
 
 Check a signed package on Windows by installing it and removing it again, with
 `assets/validate.ps1`. The certificate the package is signed with is trusted in
-`LocalMachine\\TrustedPeople` for the duration, unless it already is, so this needs an
-administrator, as GitHub's Windows runners are. Throws when the package doesn't install, or when
+`LocalMachine\\TrustedPeople` for the duration, unless it already is. Without administrator
+rights, `certutil` asks for elevation with a UAC prompt to add the certificate and again to remove
+it; GitHub's Windows runners are administrators. Throws when the package doesn't install, or when
 a package with the same name is already installed. Returns the name, publisher and version of the
 installed package, as strings.
 """
@@ -245,7 +259,13 @@ function validate(msix::String)
     Sys.iswindows() || error("Packages can only be validated on Windows")
 
     script = joinpath(ASSETS, "validate.ps1")
-    output = read(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script $msix`, String)
+    errors = IOBuffer()
+    output = try
+        read(pipeline(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script $msix`; stderr = errors), String)
+    catch e
+        e isa ProcessFailedException || rethrow()
+        error("Windows did not accept $msix:\n" * strip(String(take!(errors))))
+    end
 
     fields = split(strip(last(split(strip(output), '\n'))), '\t')
     length(fields) == 3 || error("Unexpected output from validate.ps1:\n$output")
@@ -255,40 +275,17 @@ function validate(msix::String)
 end
 
 
-# Microsoft's Package Support Framework, from NuGet
-const PSF_VERSION = "1.0.240212.1"
-const PSF_URL = "https://www.nuget.org/api/v2/package/Microsoft.PackageSupportFramework/$PSF_VERSION"
-const PSF_SHA256 = ""        # printed on the first build; pin it here
-# The launcher, and the runtime it injects into the processes it starts, for both 64 and 32 bit
-const PSF_FILES = ["PsfLauncher64.exe", "PsfRuntime64.dll", "PsfRuntime32.dll", "PsfRunDll64.exe", "PsfRunDll32.exe"]
-
-psf_cache() = @get_scratch!("psf-cache")
-
 """
     install_psf(destination)
 
-Copy the Package Support Framework binaries (`PSF_FILES`) into `destination`, from the NuGet
-package (a zip file), which is downloaded once and cached in a scratch space.
+Copy the Package Support Framework binaries (`PsfLauncher64.exe` and the runtime it injects, for
+64 and 32 bit), as prepared by `deps/build.jl`, into `destination`.
 """
 function install_psf(destination)
-    nupkg = joinpath(psf_cache(), "microsoft.packagesupportframework.$PSF_VERSION.nupkg")
-    isfile(nupkg) || Downloads.download(PSF_URL, nupkg)
-
-    sha = bytes2hex(open(SHA.sha256, nupkg))
-    if isempty(PSF_SHA256)
-        @warn "The PSF package is not pinned; set PSF_SHA256 = \"$sha\""
-    elseif sha != PSF_SHA256
-        rm(nupkg)
-        error("SHA-256 mismatch for $nupkg: $sha, expected $PSF_SHA256")
+    psf = build_asset("psf")
+    for file in readdir(psf)
+        cp(joinpath(psf, file), joinpath(destination, file); force = true)
     end
-
-    dir = mktempdir()
-    run(pipeline(`$(p7zip_jll.p7zip()) e -y -o$dir $nupkg $(["bin/" * f for f in PSF_FILES])`; stdout = devnull))
-    for file in PSF_FILES
-        isfile(joinpath(dir, file)) || error("$file not found in $nupkg")
-        cp(joinpath(dir, file), joinpath(destination, file); force = true)
-    end
-
     return
 end
 
@@ -374,7 +371,7 @@ end
     install_launcher_stub(root, cmd::Cmd; id, working_directory = cmd.dir)
 
 Make `PsfLauncher64.exe` the entry point that starts `cmd` in the package staged in `root`: the
-Package Support Framework binaries are copied into `root`, and a `config.json` is written next to them
+Package Support Framework binaries from `deps/build.jl` are copied into `root`, and a `config.json` is written next to them
 (see `psf_config`). The manifest's `<Application Id="\$id" Executable="PsfLauncher64.exe" ...>`
 must use the same `id`. PSF has no ARM64 build, so on ARM64 Windows the launcher runs under x64
 emulation.
@@ -390,7 +387,7 @@ install_launcher_stub(root, `bin\\\\julia.exe --project=%MsixPackageRoot%\\\\app
 """
 function install_launcher_stub(root, cmd::Cmd; id::AbstractString, working_directory::AbstractString = cmd.dir)
 
-    config = psf_config(cmd; id, working_directory)   # validated before anything is downloaded
+    config = psf_config(cmd; id, working_directory)   # validated before anything is copied
     install_psf(root)
     write(joinpath(root, "config.json"), config)
 

@@ -3,8 +3,8 @@
 # and restored, and it is packed and signed with a
 # self-signed certificate. Unpacking gives back the stage, and the signature is verified with
 # osslsigncode. On Windows, the package is also installed and removed. Last, the package is wrapped
-# into a self-extracting installer. Downloads the Package Support Framework and the LZMA SDK on the
-# first run.
+# into a self-extracting installer. Needs the binaries from deps/build.jl: run Pkg.build("MsixPack")
+# first.
 
 import MsixPack
 using MsixPack: MSIXLayout, stage, pack, sign, unpack, generate_signer, subject
