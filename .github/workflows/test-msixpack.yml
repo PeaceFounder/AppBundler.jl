@@ -24,6 +24,11 @@ jobs:
         with:
           version: '1.13'
       - uses: julia-actions/cache@v2
+      # Pkg.build runs deps/build.jl, which downloads the LZMA SDK (7zSD.sfx, for msix2exe) and the
+      # Package Support Framework (PsfLauncher64.exe), which the tests put into packages and installers
+      - uses: julia-actions/julia-buildpkg@v1
+        with:
+          project: MsixPack
       # On Windows, the tests also install the package with Add-AppxPackage and remove it again,
       # which needs an administrator: GitHub's Windows runners are
       - uses: julia-actions/julia-runtest@v1

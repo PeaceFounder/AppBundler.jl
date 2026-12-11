@@ -13,12 +13,12 @@ import DmgPack: stage, sign, pack, unpack
 root = mktempdir()
 app = joinpath(root, "MyApp.app")                 # the name the app is signed and packed under
 
-stage(AppLayout(; info_plist, icon = IconSource("icon.svg"), launcher = DmgPack.Utils.launcher_stub(:aarch64)), app)
+stage(AppLayout(; info_plist, icon = "icon.svg", launcher = DmgPack.Utils.launcher_stub(:aarch64)), app)
 # ... install the application into app/Contents ...
 sign(app, generate_signer())
 
 stage(VolumeLayout(; view = ViewConfig(WindowBounds = (100, 100, 654, 444)),
-                   background = "background.tiff", icon = IconSource("icon.svg")), root)
+                   background = "background.tiff", icon = "icon.svg"), root)
 
 pack(root, "MyApp.dmg"; volume_name = "MyApp Installer")
 
@@ -29,7 +29,7 @@ unpack("MyApp.dmg", mktempdir())                  # -> (; volume_name = "MyApp I
 ## Layouts and staging
 
 - `AppLayout(; info_plist, icon, launcher)`: the files that make a directory an application bundle: `Contents/Info.plist`, `Contents/Resources/icon.icns`, and the launcher at `Contents/MacOS/<CFBundleExecutable>`.
-- `IconSource(path)`: a `.png` or `.svg` from which an `.icns` is generated. Anywhere an icon is accepted, a path to a ready-made `.icns` also works.
+- Icons: wherever an icon is accepted, it is a path. A `.png` or `.svg` picture is converted to `.icns`; a ready-made `.icns` is copied as it is.
 - `stage(layout::AppLayout, app)`: write the bundle skeleton into the directory `app`, e.g. `root/MyApp.app`.
 - `VolumeLayout(; view, background, app_position, applications_position, icons, icon)`: the installer window, consisting of:
   - window and icon view options (`view`);

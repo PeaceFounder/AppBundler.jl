@@ -62,7 +62,7 @@ end
 
 destination = length(ARGS) >= 1 ? abspath(ARGS[1]) : joinpath(mktempdir(), "MyApp.dmg")
 background = length(ARGS) >= 2 ? abspath(ARGS[2]) : joinpath(DMGPACK, "assets/background.png")
-icon = IconSource(joinpath(pkgdir(IconTools), "assets/icon.png"))
+icon = joinpath(pkgdir(IconTools), "assets/icon.png")
 
 # The window of the Claude disk image, spelled out (the other ViewConfig defaults match it too)
 view = ViewConfig(

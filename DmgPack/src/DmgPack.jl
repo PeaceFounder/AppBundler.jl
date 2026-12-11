@@ -35,7 +35,7 @@ using .Validation: validate
 # `pack`, `unpack` and `sign` are generic enough to clash with other packages (AppBundler exports
 # its own `stage`); import them explicitly, e.g. `import DmgPack: stage, pack`. The backends are
 # public too: `pack` picks `HFSPlusBackend` by default, so only a different choice names one.
-export AppLayout, VolumeLayout, IconSource, ViewConfig
+export AppLayout, VolumeLayout, ViewConfig
 export PfxSigner, generate_signer, launcher_stub
 # `public` is a keyword from Julia 1.11 on; built as an expression so Julia 1.10 can still parse the file.
 if VERSION >= v"1.11.0-DEV.469"
@@ -92,25 +92,23 @@ function generate_signer(; path = tempname(), person_name = "AppBundler", countr
     return PfxSigner(path, password)
 end
 
-"""
-    IconSource(path)
+const ICON_EXTENSIONS = (".png", ".svg")
 
-Source image (`.svg`, `.png`) from which `icon.icns` is generated. Requires `using IconTools`.
-"""
-struct IconSource
-    path::String
-end
-
+# An .icns at `destination` from `source`: a ready-made .icns is copied, a .png or .svg is the
+# picture it is generated from
 function materialize_icon(source::String, destination)
-    mkpath(dirname(destination))
-    cp(source, destination; force = true)
-end
 
-function materialize_icon(source::IconSource, destination)
-
+    isfile(source) || throw(ArgumentError("icon: $source does not exist"))
+    extension = lowercase(splitext(source)[2])
     mkpath(dirname(destination))
-    img = IconTools.load(source.path)
-    write(destination, IconTools.toicns(img))
+
+    if extension == ".icns"
+        cp(source, destination; force = true)
+    elseif extension in ICON_EXTENSIONS
+        write(destination, IconTools.toicns(IconTools.load(source)))
+    else
+        throw(ArgumentError("an icon must be a ready-made .icns or a .png or .svg picture, got $source"))
+    end
 
     return
 end
@@ -120,12 +118,12 @@ end
 # ---------------------------------------------------------------------------
 
 """
-    AppLayout(; info_plist, icon = IconSource(<IconTools default>), launcher = nothing)
+    AppLayout(; info_plist, icon = <IconTools example icon>, launcher = nothing)
 
 The files that make a directory an application bundle:
 
 - `info_plist`: contents of `Contents/Info.plist`
-- `icon`: path of a ready-made `.icns` file, or an [`IconSource`](@ref) it is generated from; written to `Contents/Resources/icon.icns`
+- `icon`: path of a ready-made `.icns` file, copied, or of a `.png` or `.svg` picture it is generated from; written to `Contents/Resources/icon.icns`
 - `launcher`: path of the executable copied to `Contents/MacOS/<CFBundleExecutable>`, or `nothing` to leave it to the caller
 
 The layout does not name the bundle. The name is that of the directory the layout is
@@ -133,7 +131,7 @@ staged into, see [`stage`](@ref).
 """
 Base.@kwdef struct AppLayout
     info_plist::String                              # Info.plist contents
-    icon::Union{String, IconSource} = IconSource(joinpath(pkgdir(IconTools), "assets/icon.svg"))
+    icon::String = joinpath(pkgdir(IconTools), "assets/icon.svg")
     launcher::Union{String,Nothing} = nothing       # path → Contents/MacOS/<executable>, executable bit set
 end
 
@@ -200,7 +198,7 @@ How the root folder of the disk image is presented when it is opened in Finder:
 - `applications_position`: `(x, y)` of the `Applications` link the application is dragged onto; `nothing` leaves the link out
 - `icons`: `name => (x, y)` for any other item placed in the volume root
 - `icon`: icon of the volume, shown for the mounted disk in Finder and on the desktop: the path of a ready-made
-  `.icns` file or an [`IconSource`](@ref), written to `.VolumeIcon.icns`; `nothing` for the default disk icon.
+  `.icns` file or a `.png` or `.svg` picture, written to `.VolumeIcon.icns`; `nothing` for the default disk icon.
   macOS shows it only when the volume is flagged as having a custom icon, which [`HFSPlusBackend`](@ref) does
   and [`XorrisoBackend`](@ref) cannot
 
@@ -214,7 +212,7 @@ struct VolumeLayout
     app_position::Position
     applications_position::Union{Position, Nothing}
     icons::Vector{Pair{String, Position}}
-    icon::Union{String, IconSource, Nothing}
+    icon::Union{String, Nothing}
 end
 
 # Where the background picture of a layout is on the volume, relative to its root

@@ -1,31 +1,40 @@
 module MsixPack
 
-#include("MSIX/MSIXPack.jl")
-include("MSIX/WinSubsystem.jl")
-include("MSIX/MSIX2EXEPack.jl")
-
+include("Utils/Utils.jl")
 
 using Makemsix_jll
 using osslsigncode_jll
 using OpenSSL_CLI_jll: openssl
 using IconTools
 
-
-include("utils.jl")
-
 using Random: RandomDevice
 using Base64
 
+
 abstract type Signer end
 
-struct PfxSigner <: Signer 
+"""
+    PfxSigner(path, publisher, password)
+
+A signer from the PKCS #12 certificate at `path`, encrypted with `password`, whose subject is
+`publisher`, e.g. `"O=AppBundler, C=XX, CN=AppBundler"`. See [`generate_signer`](@ref) for a
+self-signed one, and [`sign`](@ref).
+"""
+struct PfxSigner <: Signer
     path::String
     publisher::String
-    password::String 
+    password::String
 end
 
 normalize_publisher(p) = join(strip.(split(p, ",")), ", ")
 
+"""
+    subject(signer) -> String
+
+The publisher to put in the manifest's `<Identity Publisher="...">`: the signer's subject, with
+its parts separated by `", "`. Windows installs a package only when it matches the subject of the
+certificate that signed it.
+"""
 function subject(signer::Signer)
     return normalize_publisher(signer.publisher)
 end
@@ -69,10 +78,20 @@ function generate_self_signed_certificate(pfx_path; password = "", publisher = "
 end
 
 
-function generate_signer(; path = tempname(), publisher="O=AppBundler, C=XX, CN=AppBundler", validity_days = 365, force = true)
+"""
+    generate_signer(; path = tempname(), publisher = "O=AppBundler, C=XX, CN=AppBundler",
+                    validity_days = 365, force = false) -> PfxSigner
+
+A self-signed code-signing certificate, for testing, written to `path` as PKCS #12 and encrypted
+with a random password. An existing file at `path` is replaced only with `force = true`. Windows
+installs packages signed with it once the certificate is trusted, which `assets/bootstrap.ps1`
+does.
+"""
+function generate_signer(; path = tempname(), publisher = "O=AppBundler, C=XX, CN=AppBundler", validity_days = 365, force = false)
 
     if isfile(path)
-        error("Certificate at $path alredy exists. Use `force=true` to overwrite it")
+        force || error("Certificate at $path already exists. Use `force=true` to overwrite it")
+        rm(path)
     end
 
     mkpath(dirname(path))
@@ -107,6 +126,12 @@ function isconsistent(signer::PfxSigner)
 end
 
 
+"""
+    sign(msix, signer::PfxSigner)
+
+Sign the package `msix` in place with `osslsigncode`. The package's publisher must be
+[`subject`](@ref)`(signer)` for Windows to install it.
+"""
 function sign(destination, signer::PfxSigner; unsigned_msix = tempname())
 
     mv(destination, unsigned_msix)
@@ -116,52 +141,65 @@ function sign(destination, signer::PfxSigner; unsigned_msix = tempname())
 end
 
 
-"""
-    IconSource(path; plate = "#00000000")
+const ICON_EXTENSIONS = (".png", ".svg")
 
-Source image (`.svg`, `.png`) from which the MSIX `Assets/` directory is generated.
-`plate` is the store tile background. Requires `using IconTools`.
-"""
-struct IconSource
-    path::String
-    store_icon_plate::String
-end
-IconSource(path; plate = "#00000000") = IconSource(path, plate)
+# Assets/ from `path`: a directory is copied as it is, a .png or .svg is the icon the full set of
+# MSIX icons is generated from
+function materialize_assets(path::String, destination; store_icon_plate)
 
-
-function materialize(path::String, destination)
-    mkpath(dirname(destination))
-    cp(path, destination)
-    return
-end
-
-function materialize(source::IconSource, destination)
-
-    img = IconTools.load(source.path)
-    mkpath(destination)
-    for (file, icon) in IconTools.tomsix(img; source.store_icon_plate)
-        IconTools.save(joinpath(destination, file), icon)
+    if isdir(path)
+        cp(path, destination)
+    elseif isfile(path) && lowercase(splitext(path)[2]) in ICON_EXTENSIONS
+        img = IconTools.load(path)
+        mkpath(destination)
+        for (file, icon) in IconTools.tomsix(img; store_icon_plate)
+            IconTools.save(joinpath(destination, file), icon)
+        end
+    elseif isfile(path)
+        throw(ArgumentError("assets must be a prepared Assets/ directory or a .png or .svg icon, got $path"))
+    else
+        throw(ArgumentError("assets: $path does not exist"))
     end
-    
+
     return
 end
 
+"""
+    MSIXLayout(; manifest, assets, store_icon_plate = "#f3f3f3", resources_pri, installer_data)
+
+The files that make a directory a package root, written by [`stage`](@ref):
+
+- `manifest`: the contents of `AppxManifest.xml`
+- `assets`: a prepared `Assets/` directory, copied as it is, or a `.png` or `.svg` icon from which
+  the full set of MSIX icons is generated. Defaults to the IconTools example icon
+- `store_icon_plate`: background of the generated store logo, the icon App Installer shows; unused
+  for a prepared directory
+- `resources_pri`: a `resources.pri` copied verbatim; defaults to the one in `assets/`, which fits
+  the generated icons
+- `installer_data`: optional contents of `Msix.AppInstaller.Data/MSIXAppInstallerData.xml`
+"""
 Base.@kwdef struct MSIXLayout
-    manifest::String                                # AppxManifest.xml contents
-    assets::Union{String,IconSource} = IconSource(joinpath(pkgdir(IconTools), "assets/icon.png"), "#f3f3f3")                # prepared Assets/ dir, or source to generate from
-    resources_pri::Union{String,Nothing} = joinpath(dirname(@__DIR__), "assets/resources.pri")  # path, copied verbatim
-    installer_data::Union{String,Nothing} = nothing # MSIXAppInstallerData.xml contents
+    manifest::String
+    assets::String = joinpath(pkgdir(IconTools), "assets/icon.png")
+    store_icon_plate::String = "#f3f3f3"
+    resources_pri::Union{String,Nothing} = joinpath(dirname(@__DIR__), "assets/resources.pri")
+    installer_data::Union{String,Nothing} = nothing
 end
 
-# One could also load the MSIXLayout from existing packaging
+"""
+    stage(layout::MSIXLayout, root)
 
+Write the package root described by `layout` into the directory `root`, creating it if needed:
+`AppxManifest.xml`, `Assets/`, `resources.pri` and the App Installer data. The application itself
+is then installed into `root` by the caller, before [`pack`](@ref).
+"""
 function stage(msix::MSIXLayout, destination)
 
     if !isdir(destination)
         mkdir(destination)
     end
 
-    materialize(msix.assets, joinpath(destination, "Assets"))
+    materialize_assets(msix.assets, joinpath(destination, "Assets"); msix.store_icon_plate)
 
     write(joinpath(destination, "AppxManifest.xml"), msix.manifest)
 
@@ -190,30 +228,30 @@ function update_publisher_in_manifest(appxmanifest_path, publisher)
     write(appxmanifest_path, updated_content)
 end
 
-# Let's keep ensure_windows_compatability(app_stage; path_length_threshold, skip_long_paths, skip_symlinks, skip_unicode_paths)
-# function check_paths(dir; max_length = 260, skip_long_paths = :error,   # :error | :skip
-#             symlinks = :error, non_ascii = :error)
-# end
+"""
+    pack(root, destination; publisher = nothing)
 
-#function pack(app_stage, destination; signer::Union{Signer,Nothing} = nothing, verbose = false)
-
+Build the package `destination` (`.msix`) from the package root `root` with `makemsix`. With
+`publisher`, the `Publisher` attribute in the staged `AppxManifest.xml` is replaced first, e.g.
+with [`subject`](@ref)`(signer)`. The package is unsigned; see [`sign`](@ref).
+"""
 function pack(app_stage, destination; publisher = nothing, verbose = false)
 
     if !isnothing(publisher)
         appxmanifest = joinpath(app_stage, "AppxManifest.xml")
         update_publisher_in_manifest(appxmanifest, publisher)
     end
-    
-    #MSIXPack.pack(app_stage, destination)
 
     run(`$(makemsix()) pack -d $app_stage -p $destination`)
-    #sign(destination, signer) # It could be moved to temporary directory and then signing could be made
 
     return
 end
 
-#escape_args(cmd::Cmd)::String                  # Windows argv quoting + XML attribute escaping
+"""
+    unpack(source, destination)
 
+Extract the package `source` into the directory `destination`, which is removed first.
+"""
 function unpack(source::String, destination::String)
 
     rm(destination; force=true, recursive=true)
@@ -222,98 +260,6 @@ function unpack(source::String, destination::String)
     return
 end
 
-
-
-# """
-#     MSIX2EXE([project]; prefix, preferences, bootstrap, windowed, sfx_stub, title)
-
-# Create an MSIX-to-EXE configuration object for creating self-extracting Windows installers from MSIX packages.
-
-# The resulting installer is a 7-Zip-based self-extracting executable. When launched, the executable extracts the MSIX package and the configured PowerShell bootstrap script to a temporary directory and then executes the bootstrap script with the extracted MSIX package as its argument.
-
-# This is useful for distributing self-signed MSIX packages, since the bootstrap script can extract the package's signing certificate and install it into the system's trusted root store before launching the MSIX installer.
-
-# When `project` is provided, configuration files (such as `msix/bootstrap.ps1`) are searched in `project`, then `project/meta`, then the built-in recipes directory, and packaging defaults are read from `project/LocalPreferences.toml`. Without `project`, only the built-in recipes and the active project's `LocalPreferences.toml` are used.
-
-# # Arguments
-# - `project`: Path to a project directory containing optional `LocalPreferences.toml` and optional `meta/msix/` overrides
-
-# # Keyword Arguments
-# - `prefix = joinpath(dirname(@__DIR__), "recipes")`: Base directory or array of directories to search for configuration files in sequential order
-# - `preferences`: Dictionary of packaging preferences used for the defaults below; read from `project` when given, otherwise from the active project
-# - `bootstrap = get_path(prefix, "msix/bootstrap.ps1")`: Path to the bootstrap script which is embedded in the self-extracting installer. The script is invoked with the extracted MSIX package as its first argument
-# - `windowed`: If `true`, run the bootstrap process without displaying a console window and launch the graphical MSIX installer; defaults to `msix.bootstrapper_windowed` preference
-# - `sfx_stub = get(preferences, "msix2exe_sfx_stub", MSIX2EXEPack.extract_stub())`: Path to the 7-Zip self-extracting executable stub used to construct the installer
-# - `title = "Installer"`: Title displayed by the self-extracting installer
-
-# # Bootstrap Script
-
-# The bootstrap script is invoked after the embedded files have been extracted, with the MSIX package path supplied as its first argument. For example:
-
-# ```powershell
-# powershell.exe bootstrap.ps1 msix_archive.msix
-# ```
-# """
-# Base.@kwdef struct MSIX2EXE
-#     bootstrap::String = joinpath(dirname(@__DIR__), "assets/bootstrap.ps1")
-#     windowed::Bool = false
-#     sfx_stub::String = MSIX2EXEPack.extract_stub() # Can be configured via preferences
-#     title::String = "Installer"
-# end
-
-
-"""
-    repack(msix_archive, msix2exe, destination; force=false)
-
-Repackage an existing MSIX archive as a self-extracting EXE installer.
-
-The MSIX archive and the PowerShell bootstrap script configured by `msix2exe::MSIX2EXE` are embedded into a 7-Zip self-extracting executable. When the resulting executable is launched, it extracts its contents to a temporary directory and runs the bootstrap script with the extracted MSIX archive as its argument.
-
-# Arguments
-- `msix_archive::String`: Path to the existing MSIX package to embed in the installer
-- `msix2exe::MSIX2EXE`: configuration object describing the bootstrap script,
-  SFX stub, window mode, and installer title
-- `destination::String`: Path of the output self-extracting EXE
-
-# Keyword Arguments
-- `force = false`: If `true`, remove an existing file at `destination` before creating the installer
-
-# Examples
-```julia
-spec = MSIX2EXE(project)
-repack("MyApplication.msix", spec, "MyApplication.exe"; force = true)
-```
-"""
-function msix2exe(msix_archive::String, destination::String;     
-                  bootstrap::String = joinpath(dirname(@__DIR__), "assets/bootstrap.ps1"), 
-                  windowed::Bool = false,
-                  sfx_stub::String = MSIX2EXEPack.extract_stub(),
-                  title::String = "Installer",
-                  force = false)
-
-    if force
-        rm(destination; force=true)
-    end
-    
-    MSIX2EXEPack.pack(msix_archive, bootstrap, destination; title, sfx_stub, console = !windowed)
-
-    return
-end
-
-
-
-
-# function repack(source, destination; , password = "")
-
-#     @info "Extracting MSIX"
-#     extracted_msix = joinpath(tempdir(), "extracted_msix")
-#     unpack(source, extracted_msix)
-
-#     @info "Repackging MSIX"
-#     pack(extracted_msix, destination; pfx_path, password)
-
-#     return
-# end
 
 
 
