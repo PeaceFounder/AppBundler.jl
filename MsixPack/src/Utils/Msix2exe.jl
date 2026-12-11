@@ -1,4 +1,4 @@
-module MSIX2EXEPack
+module Msix2exe
 
 using Scratch: @get_scratch!
 using p7zip_jll

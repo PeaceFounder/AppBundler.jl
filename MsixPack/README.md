@@ -57,6 +57,15 @@ powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Wait     # Ap
 powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Console  # Add-AppxPackage, in the console
 ```
 
+## Utilities
+
+`MsixPack.Utils` holds helpers that sit around the core API:
+
+- `install_launcher_stub(root, cmd::Cmd; id, working_directory = cmd.dir)`: make `PsfLauncher64.exe` from Microsoft's [Package Support Framework](https://github.com/microsoft/MSIX-PackageSupportFramework) the entry point that starts `cmd`. Its first element is the executable, relative to the package root or a full path, and the rest are its arguments; PSF expands environment variables and `%MsixPackageRoot%` in both, e.g. ``install_launcher_stub(root, `$(Utils.POWERSHELL) -File %MsixPackageRoot%\\main.ps1`; id = "MyApp")``. The PSF binaries are downloaded from NuGet once and cached; `id` must match the manifest's `<Application Id>`, whose `Executable` is `PsfLauncher64.exe`.
+- `install(msix; console = false, wait = false)`: on Windows, install a package with `bootstrap.ps1`.
+- `msix2exe(msix, exe; windowed = false, title = "Installer", force = false)`: wrap a package and `bootstrap.ps1` into a self-extracting 7-Zip installer. The SFX module is taken from the LZMA SDK, downloaded once and cached.
+- `ensure_windows_compatability(dir; ...)`: check that the file names in a package root are valid on Windows.
+
 ## Tests
 
 `test/manual/demo.jl` builds a package with the API above, numbered with a build counter so that each build installs as an update, and on Windows installs it with `bootstrap.ps1` through App Installer, with a checklist of what to look for. Its entry point is `PsfLauncher64.exe` from Microsoft's [Package Support Framework](https://github.com/microsoft/MSIX-PackageSupportFramework), downloaded from NuGet, which starts the system's PowerShell in the package with a script that prints where it runs from and the package's identity.

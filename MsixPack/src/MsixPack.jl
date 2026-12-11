@@ -1,20 +1,15 @@
 module MsixPack
 
-#include("MSIX/MSIXPack.jl")
-include("MSIX/WinSubsystem.jl")
-include("MSIX/MSIX2EXEPack.jl")
-
+include("Utils/Utils.jl")
 
 using Makemsix_jll
 using osslsigncode_jll
 using OpenSSL_CLI_jll: openssl
 using IconTools
 
-
-include("utils.jl")
-
 using Random: RandomDevice
 using Base64
+
 
 abstract type Signer end
 
@@ -223,43 +218,6 @@ function unpack(source::String, destination::String)
 end
 
 
-"""
-    repack(msix_archive, msix2exe, destination; force=false)
-
-Repackage an existing MSIX archive as a self-extracting EXE installer.
-
-The MSIX archive and the PowerShell bootstrap script configured by `msix2exe::MSIX2EXE` are embedded into a 7-Zip self-extracting executable. When the resulting executable is launched, it extracts its contents to a temporary directory and runs the bootstrap script with the extracted MSIX archive as its argument.
-
-# Arguments
-- `msix_archive::String`: Path to the existing MSIX package to embed in the installer
-- `msix2exe::MSIX2EXE`: configuration object describing the bootstrap script,
-  SFX stub, window mode, and installer title
-- `destination::String`: Path of the output self-extracting EXE
-
-# Keyword Arguments
-- `force = false`: If `true`, remove an existing file at `destination` before creating the installer
-
-# Examples
-```julia
-spec = MSIX2EXE(project)
-repack("MyApplication.msix", spec, "MyApplication.exe"; force = true)
-```
-"""
-function msix2exe(msix_archive::String, destination::String;     
-                  bootstrap::String = joinpath(dirname(@__DIR__), "assets/bootstrap.ps1"), 
-                  windowed::Bool = false,
-                  sfx_stub::String = MSIX2EXEPack.extract_stub(),
-                  title::String = "Installer",
-                  force = false)
-
-    if force
-        rm(destination; force=true)
-    end
-    
-    MSIX2EXEPack.pack(msix_archive, bootstrap, destination; title, sfx_stub, console = !windowed)
-
-    return
-end
 
 
 end # module MsixPack
