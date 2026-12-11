@@ -19,30 +19,10 @@ end
 include("WinSubsystem.jl")
 include("Msix2exe.jl")
 
-# MsixPack/assets: bootstrap.ps1 and resources.pri
+# MsixPack/assets: bootstrap.ps1, which installs a package, and validate.ps1
 const ASSETS = joinpath(dirname(dirname(@__DIR__)), "assets")
 
 bootstrap_script() = joinpath(ASSETS, "bootstrap.ps1")
-
-# function generate_windows_signing_certificate(destination; person_name = "AppBundler", country = "XX", validity_days = 365, force=false, publisher="O=AppBundler, C=$country, CN=$person_name")
-
-#     password = Base64.base64encode(rand(RandomDevice(), UInt8, 16))
-
-#     if isfile(destination) && !force
-#         error("Certificate at $destination alredy exists. Use `force=true` to overwrite it")
-#     end
-
-#     mkpath(dirname(destination))
-    
-#     MSIXPack.generate_self_signed_certificate(destination; password, publisher, validity_days)
-
-#     println("""
-#     The certificate is encrypted with a strong encryption algorithm and stored at meta/windows/certificate.pfx; To use certificate set certificate password "$password"
-#     """)
-    
-#     return password
-# end
-
 
 function is_windows_compatible(filename::String; path_length_threshold)
     # Check for invalid characters
@@ -72,6 +52,19 @@ function is_windows_compatible(filename::String; path_length_threshold)
     return true
 end
 
+"""
+    ensure_windows_compatability(dir; path_length_threshold = 260, skip_long_paths = false,
+                                 skip_symlinks = false, skip_unicode_paths = false)
+
+Check that the files in `dir`, a package root, can exist on Windows, and throw when one can't:
+no reserved names such as `CON`, no characters such as `:` or `?`, and relative paths no longer
+than `path_length_threshold`. The names are checked on Linux and macOS only, as Windows can't create
+such files in the first place.
+
+Changes `dir`: with `skip_symlinks`, `skip_long_paths` or `skip_unicode_paths`, the symlinks, the
+files with too long paths, or the files with non-ASCII names are removed instead, and empty
+directories are always removed, as a package can't hold them.
+"""
 function ensure_windows_compatability(src_dir::String; path_length_threshold::Int = 260, skip_long_paths::Bool = false, skip_symlinks = false, skip_unicode_paths=false)
 
     error_paths = []
@@ -120,7 +113,7 @@ function ensure_windows_compatability(src_dir::String; path_length_threshold::In
         end
     end
 
-    # removing empty direcotories
+    # Removing empty directories
     for (root, dirs, files) in walkdir(src_dir, topdown=false)
         for dir in dirs
             path = joinpath(root, dir)
@@ -306,7 +299,12 @@ function json_string(s::AbstractString)
     return String(take!(io))
 end
 
-# The system's Windows PowerShell, as PSF expands it
+"""
+    POWERSHELL
+
+The system's Windows PowerShell, `%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+for a command started by [`install_launcher_stub`](@ref), which expands `%SystemRoot%`.
+"""
 const POWERSHELL = raw"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 """
@@ -374,8 +372,8 @@ end
     install_launcher_stub(root, cmd::Cmd; id, working_directory = cmd.dir)
 
 Make `PsfLauncher64.exe` the entry point that starts `cmd` in the package staged in `root`: the
-Package Support Framework binaries from `deps/build.jl` are copied into `root`, and a `config.json` is written next to them
-(see `psf_config`). The manifest's `<Application Id="\$id" Executable="PsfLauncher64.exe" ...>`
+Package Support Framework binaries from `deps/build.jl` are copied into `root`, and a `config.json`
+is written next to them (see `psf_config`). The manifest's `<Application Id="\$id" Executable="PsfLauncher64.exe" ...>`
 must use the same `id`. PSF has no ARM64 build, so on ARM64 Windows the launcher runs under x64
 emulation.
 

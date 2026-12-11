@@ -17,21 +17,6 @@ default_stub() = build_asset("7zSD.sfx")
 # Installer config
 # ---------------------------------------------------------------------------
 
-# const TITLE = "MyApp Installer"
-
-# Written as the logical string; quotes and backslashes are escaped on the way
-# out. %%T is left alone -- the module expands it at runtime, so the paths stay
-# correct even when the temp directory contains spaces.
-#
-# The .msix is passed positionally. Drop that second argument only if
-# bootstrap.ps1 derives the path itself from $PSScriptRoot.
-
-# const RUN_PROGRAM = string(
-#     "powershell.exe -NoProfile -ExecutionPolicy Bypass",
-#     " -File \"%%T\\", basename(BOOTSTRAP_PATH), "\"",
-#     " \"%%T\\", basename(MSIX_PATH), "\"",
-# )
-
 """
     escape_value(s) -> String
 
@@ -53,7 +38,7 @@ function sfx_config(; title::AbstractString, run_program::AbstractString)
     lines = [
         ";!@Install@!UTF-8!",
         "Title=\"$(escape_value(title))\"",
-        "Directory=\"\"",                      # see header note -- required
+        "Directory=\"\"",                      # extract straight into %%T, where RunProgram looks
         "RunProgram=\"$(escape_value(run_program))\"",
         ";!@InstallEnd@!",
     ]
@@ -115,6 +100,15 @@ function verify(exe::AbstractString, expected::Vector{String})
     occursin("Method = Copy", out) || @warn "payload is not store-only"
 end
 
+"""
+    pack(msix, bootstrap, output_exe; title = "MyApp Installer", console = true, sfx_stub = default_stub())
+
+Write `output_exe`: the SFX module `sfx_stub`, the installer config, and a store-only 7z archive
+holding `bootstrap` and `msix`. When launched, it extracts both into a temporary folder, `%%T` in
+the config, which the module expands at run time so that paths with spaces stay correct, and runs
+`bootstrap` on the `.msix` with `-Console`, or, with `console = false`, hidden with `-Wait`, as the
+folder is deleted once the script exits.
+"""
 function pack(msix, bootstrap, output_exe; title = "MyApp Installer", console = true, sfx_stub = default_stub())
 
     inputs = String[bootstrap, msix]

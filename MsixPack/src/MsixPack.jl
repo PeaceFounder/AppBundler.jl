@@ -13,14 +13,28 @@ using Base64
 
 abstract type Signer end
 
-struct PfxSigner <: Signer 
+"""
+    PfxSigner(path, publisher, password)
+
+A signer from the PKCS #12 certificate at `path`, encrypted with `password`, whose subject is
+`publisher`, e.g. `"O=AppBundler, C=XX, CN=AppBundler"`. See [`generate_signer`](@ref) for a
+self-signed one, and [`sign`](@ref).
+"""
+struct PfxSigner <: Signer
     path::String
     publisher::String
-    password::String 
+    password::String
 end
 
 normalize_publisher(p) = join(strip.(split(p, ",")), ", ")
 
+"""
+    subject(signer) -> String
+
+The publisher to put in the manifest's `<Identity Publisher="...">`: the signer's subject, with
+its parts separated by `", "`. Windows installs a package only when it matches the subject of the
+certificate that signed it.
+"""
 function subject(signer::Signer)
     return normalize_publisher(signer.publisher)
 end
@@ -64,10 +78,20 @@ function generate_self_signed_certificate(pfx_path; password = "", publisher = "
 end
 
 
-function generate_signer(; path = tempname(), publisher="O=AppBundler, C=XX, CN=AppBundler", validity_days = 365, force = true)
+"""
+    generate_signer(; path = tempname(), publisher = "O=AppBundler, C=XX, CN=AppBundler",
+                    validity_days = 365, force = false) -> PfxSigner
+
+A self-signed code-signing certificate, for testing, written to `path` as PKCS #12 and encrypted
+with a random password. An existing file at `path` is replaced only with `force = true`. Windows
+installs packages signed with it once the certificate is trusted, which `assets/bootstrap.ps1`
+does.
+"""
+function generate_signer(; path = tempname(), publisher = "O=AppBundler, C=XX, CN=AppBundler", validity_days = 365, force = false)
 
     if isfile(path)
-        error("Certificate at $path alredy exists. Use `force=true` to overwrite it")
+        force || error("Certificate at $path already exists. Use `force=true` to overwrite it")
+        rm(path)
     end
 
     mkpath(dirname(path))
@@ -102,6 +126,12 @@ function isconsistent(signer::PfxSigner)
 end
 
 
+"""
+    sign(msix, signer::PfxSigner)
+
+Sign the package `msix` in place with `osslsigncode`. The package's publisher must be
+[`subject`](@ref)`(signer)` for Windows to install it.
+"""
 function sign(destination, signer::PfxSigner; unsigned_msix = tempname())
 
     mv(destination, unsigned_msix)
@@ -156,8 +186,13 @@ Base.@kwdef struct MSIXLayout
     installer_data::Union{String,Nothing} = nothing
 end
 
-# One could also load the MSIXLayout from existing packaging
+"""
+    stage(layout::MSIXLayout, root)
 
+Write the package root described by `layout` into the directory `root`, creating it if needed:
+`AppxManifest.xml`, `Assets/`, `resources.pri` and the App Installer data. The application itself
+is then installed into `root` by the caller, before [`pack`](@ref).
+"""
 function stage(msix::MSIXLayout, destination)
 
     if !isdir(destination)
@@ -193,30 +228,30 @@ function update_publisher_in_manifest(appxmanifest_path, publisher)
     write(appxmanifest_path, updated_content)
 end
 
-# Let's keep ensure_windows_compatability(app_stage; path_length_threshold, skip_long_paths, skip_symlinks, skip_unicode_paths)
-# function check_paths(dir; max_length = 260, skip_long_paths = :error,   # :error | :skip
-#             symlinks = :error, non_ascii = :error)
-# end
+"""
+    pack(root, destination; publisher = nothing)
 
-#function pack(app_stage, destination; signer::Union{Signer,Nothing} = nothing, verbose = false)
-
+Build the package `destination` (`.msix`) from the package root `root` with `makemsix`. With
+`publisher`, the `Publisher` attribute in the staged `AppxManifest.xml` is replaced first, e.g.
+with [`subject`](@ref)`(signer)`. The package is unsigned; see [`sign`](@ref).
+"""
 function pack(app_stage, destination; publisher = nothing, verbose = false)
 
     if !isnothing(publisher)
         appxmanifest = joinpath(app_stage, "AppxManifest.xml")
         update_publisher_in_manifest(appxmanifest, publisher)
     end
-    
-    #MSIXPack.pack(app_stage, destination)
 
     run(`$(makemsix()) pack -d $app_stage -p $destination`)
-    #sign(destination, signer) # It could be moved to temporary directory and then signing could be made
 
     return
 end
 
-#escape_args(cmd::Cmd)::String                  # Windows argv quoting + XML attribute escaping
+"""
+    unpack(source, destination)
 
+Extract the package `source` into the directory `destination`, which is removed first.
+"""
 function unpack(source::String, destination::String)
 
     rm(destination; force=true, recursive=true)

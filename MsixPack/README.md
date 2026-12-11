@@ -42,7 +42,7 @@ MsixPack exports nothing, so import the names you use or call them with the modu
 
 ## Signing
 
-- `generate_signer(; path = tempname(), publisher = "O=AppBundler, C=XX, CN=AppBundler", validity_days = 365) -> PfxSigner`: a self-signed code-signing certificate with a random password, for testing.
+- `generate_signer(; path = tempname(), publisher = "O=AppBundler, C=XX, CN=AppBundler", validity_days = 365, force = false) -> PfxSigner`: a self-signed code-signing certificate with a random password, for testing. An existing file at `path` is replaced only with `force = true`.
 - `PfxSigner(path, publisher, password)`: a signer from a PKCS #12 certificate, with its subject as `publisher`.
 - `subject(signer)`: the publisher to put in the manifest's `<Identity Publisher="...">`. Windows installs a package only when it matches the subject of the certificate that signed it.
 - `sign(msix, signer)`: sign a package in place with `osslsigncode`.
