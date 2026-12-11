@@ -52,10 +52,11 @@ MsixPack exports nothing, so import the names you use or call them with the modu
 Windows installs a package only when its certificate is trusted. `assets/bootstrap.ps1` reads the certificate out of the package, adds it to `LocalMachine\TrustedPeople` (asking for elevation only when it is not there yet), and installs the package:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix           # App Installer, returns once it is launched
-powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Wait     # App Installer, returns once the package is registered
-powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Console  # Add-AppxPackage, in the console
+powershell bootstrap.ps1 MyApp.msix           # App Installer, returns once it is launched
+powershell bootstrap.ps1 MyApp.msix -Wait     # App Installer, returns once the package is registered
+powershell bootstrap.ps1 MyApp.msix -Console  # Add-AppxPackage, in the console
 ```
+Alternativelly use `Utils.install(msix; console = true, wait = false)`. 
 
 ## Third-party binaries
 
