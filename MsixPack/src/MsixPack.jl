@@ -223,45 +223,6 @@ function unpack(source::String, destination::String)
 end
 
 
-
-# """
-#     MSIX2EXE([project]; prefix, preferences, bootstrap, windowed, sfx_stub, title)
-
-# Create an MSIX-to-EXE configuration object for creating self-extracting Windows installers from MSIX packages.
-
-# The resulting installer is a 7-Zip-based self-extracting executable. When launched, the executable extracts the MSIX package and the configured PowerShell bootstrap script to a temporary directory and then executes the bootstrap script with the extracted MSIX package as its argument.
-
-# This is useful for distributing self-signed MSIX packages, since the bootstrap script can extract the package's signing certificate and install it into the system's trusted root store before launching the MSIX installer.
-
-# When `project` is provided, configuration files (such as `msix/bootstrap.ps1`) are searched in `project`, then `project/meta`, then the built-in recipes directory, and packaging defaults are read from `project/LocalPreferences.toml`. Without `project`, only the built-in recipes and the active project's `LocalPreferences.toml` are used.
-
-# # Arguments
-# - `project`: Path to a project directory containing optional `LocalPreferences.toml` and optional `meta/msix/` overrides
-
-# # Keyword Arguments
-# - `prefix = joinpath(dirname(@__DIR__), "recipes")`: Base directory or array of directories to search for configuration files in sequential order
-# - `preferences`: Dictionary of packaging preferences used for the defaults below; read from `project` when given, otherwise from the active project
-# - `bootstrap = get_path(prefix, "msix/bootstrap.ps1")`: Path to the bootstrap script which is embedded in the self-extracting installer. The script is invoked with the extracted MSIX package as its first argument
-# - `windowed`: If `true`, run the bootstrap process without displaying a console window and launch the graphical MSIX installer; defaults to `msix.bootstrapper_windowed` preference
-# - `sfx_stub = get(preferences, "msix2exe_sfx_stub", MSIX2EXEPack.extract_stub())`: Path to the 7-Zip self-extracting executable stub used to construct the installer
-# - `title = "Installer"`: Title displayed by the self-extracting installer
-
-# # Bootstrap Script
-
-# The bootstrap script is invoked after the embedded files have been extracted, with the MSIX package path supplied as its first argument. For example:
-
-# ```powershell
-# powershell.exe bootstrap.ps1 msix_archive.msix
-# ```
-# """
-# Base.@kwdef struct MSIX2EXE
-#     bootstrap::String = joinpath(dirname(@__DIR__), "assets/bootstrap.ps1")
-#     windowed::Bool = false
-#     sfx_stub::String = MSIX2EXEPack.extract_stub() # Can be configured via preferences
-#     title::String = "Installer"
-# end
-
-
 """
     repack(msix_archive, msix2exe, destination; force=false)
 
@@ -299,22 +260,6 @@ function msix2exe(msix_archive::String, destination::String;
 
     return
 end
-
-
-
-
-# function repack(source, destination; , password = "")
-
-#     @info "Extracting MSIX"
-#     extracted_msix = joinpath(tempdir(), "extracted_msix")
-#     unpack(source, extracted_msix)
-
-#     @info "Repackging MSIX"
-#     pack(extracted_msix, destination; pfx_path, password)
-
-#     return
-# end
-
 
 
 end # module MsixPack
