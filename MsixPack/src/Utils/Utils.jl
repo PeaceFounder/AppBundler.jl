@@ -230,6 +230,31 @@ function install(msix::String; console::Bool = false, wait::Bool = false)
 end
 
 
+"""
+    validate(msix) -> (; name, publisher, version)
+
+Check a signed package on Windows by installing it and removing it again, with
+`assets/validate.ps1`. The certificate the package is signed with is trusted in
+`LocalMachine\\TrustedPeople` for the duration, unless it already is, so this needs an
+administrator, as GitHub's Windows runners are. Throws when the package doesn't install, or when
+a package with the same name is already installed. Returns the name, publisher and version of the
+installed package, as strings.
+"""
+function validate(msix::String)
+
+    Sys.iswindows() || error("Packages can only be validated on Windows")
+
+    script = joinpath(ASSETS, "validate.ps1")
+    output = read(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script $msix`, String)
+
+    fields = split(strip(last(split(strip(output), '\n'))), '\t')
+    length(fields) == 3 || error("Unexpected output from validate.ps1:\n$output")
+    name, publisher, version = String.(fields)
+
+    return (; name, publisher, version)
+end
+
+
 # Microsoft's Package Support Framework, from NuGet
 const PSF_VERSION = "1.0.240212.1"
 const PSF_URL = "https://www.nuget.org/api/v2/package/Microsoft.PackageSupportFramework/$PSF_VERSION"

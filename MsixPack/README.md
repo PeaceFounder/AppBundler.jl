@@ -63,6 +63,7 @@ powershell -ExecutionPolicy Bypass -File bootstrap.ps1 MyApp.msix -Console  # Ad
 
 - `install_launcher_stub(root, cmd::Cmd; id, working_directory = cmd.dir)`: make `PsfLauncher64.exe` from Microsoft's [Package Support Framework](https://github.com/microsoft/MSIX-PackageSupportFramework) the entry point that starts `cmd`. Its first element is the executable, relative to the package root or a full path, and the rest are its arguments; PSF expands environment variables and `%MsixPackageRoot%` in both, e.g. ``install_launcher_stub(root, `$(Utils.POWERSHELL) -File %MsixPackageRoot%\\main.ps1`; id = "MyApp")``. The PSF binaries are downloaded from NuGet once and cached; `id` must match the manifest's `<Application Id>`, whose `Executable` is `PsfLauncher64.exe`.
 - `install(msix; console = false, wait = false)`: on Windows, install a package with `bootstrap.ps1`.
+- `validate(msix) -> (; name, publisher, version)`: on Windows, install a signed package and remove it again, with its certificate trusted in `LocalMachine\TrustedPeople` meanwhile (`assets/validate.ps1`, as an administrator). Throws when Windows refuses the package.
 - `msix2exe(msix, exe; windowed = false, title = "Installer", force = false)`: wrap a package and `bootstrap.ps1` into a self-extracting 7-Zip installer. The SFX module is taken from the LZMA SDK, downloaded once and cached.
 - `ensure_windows_compatability(dir; ...)`: check that the file names in a package root are valid on Windows.
 
