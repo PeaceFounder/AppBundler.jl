@@ -16,6 +16,10 @@ end
     include("msixicons.jl")
 end
 
+@time @safetestset "TIFF" begin
+    include("tiff.jl")
+end
+
 @time @safetestset "README" begin
     include("readme.jl")
 end

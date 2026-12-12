@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="654" height="422" viewBox="0 0 654 422">
+  <!-- Background of the demo disk image window, 654 × 422 points: the application icon goes
+       left of the arrow at (197, 195) and the Applications link right of it at (473, 195) -->
+  <rect width="654" height="422" fill="#f4f5f7"/>
+  <g font-family="Helvetica Neue, Helvetica, Arial, DejaVu Sans, sans-serif" text-anchor="middle">
+    <text x="327" y="64" font-size="26" font-weight="bold" fill="#282c34">Install MyApp</text>
+    <text x="327" y="95" font-size="13" fill="#5d646f">Drag to Applications</text>
+  </g>
+  <g fill="#808691">
+    <rect x="306" y="194" width="38" height="2"/>
+    <polygon points="343,189 354,195 343,201"/>
+  </g>
+</svg>
