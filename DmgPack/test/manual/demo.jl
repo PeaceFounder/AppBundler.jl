@@ -72,18 +72,16 @@ destination = length(ARGS) >= 1 ? abspath(ARGS[1]) : joinpath(mktempdir(), "MyAp
 background = length(ARGS) >= 2 ? abspath(ARGS[2]) : joinpath(DMGPACK, "assets/background.svg")
 icon = joinpath(pkgdir(IconTools), "assets/icon.png")
 
-# The view options of the Claude disk image, spelled out (the other ViewConfig defaults match it too)
-view = ViewConfig(
-    ShowSidebar = true, ContainerShowSidebar = true, SidebarWidth = 0,
-    ShowToolbar = false, ShowTabView = false, ShowStatusBar = false, ShowPathbar = false,
-    iconSize = 140, textSize = 12, labelOnBottom = true, showIconPreview = true,
-    arrangeBy = "none", gridSpacing = 100,
-    icvl = nothing,                          # the Claude .DS_Store has no view style record
-)
 # Claude's window is (100, 100, 654, 444): a 654 × 422 point picture, a 22 point title bar, and
-# its centre at (100 + 654 ÷ 2, 100 + 444 ÷ 2)
-layout = VolumeLayout(; view, background, icon, window_center = (427, 322),
-                      app_position = (197, 195), applications_position = (473, 195))
+# its centre at (100 + 654 ÷ 2, 100 + 444 ÷ 2). Its view options follow, spelled out (the other
+# ViewConfig defaults match it too)
+layout = VolumeLayout(; background, icon, window_center = (427, 322),
+                      app_position = (197, 195), applications_position = (473, 195),
+                      ShowSidebar = true, ContainerShowSidebar = true, SidebarWidth = 0,
+                      ShowToolbar = false, ShowTabView = false, ShowStatusBar = false, ShowPathbar = false,
+                      iconSize = 140, textSize = 12, labelOnBottom = true, showIconPreview = true,
+                      arrangeBy = "none", gridSpacing = 100,
+                      icvl = nothing)        # the Claude .DS_Store has no view style record
 println("Window bounds: ", layout.view.WindowBounds, " for a ", IconTools.pointsize(background), " point background")
 
 const INFO_PLIST = """

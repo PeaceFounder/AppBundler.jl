@@ -17,7 +17,7 @@ stage(AppLayout(; info_plist, icon = "icon.svg", launcher = DmgPack.Utils.launch
 # ... install the application into app/Contents ...
 sign(app, generate_signer())
 
-stage(VolumeLayout(; background = "background.png", icon = "icon.svg"), root)   # the window fits the picture
+stage(VolumeLayout(; background = "background.svg", icon = "icon.svg"), root)   # the window fits the picture
 
 pack(root, "MyApp.dmg"; volume_name = "MyApp Installer")
 
@@ -30,12 +30,12 @@ unpack("MyApp.dmg", mktempdir())                  # -> (; volume_name = "MyApp I
 - `AppLayout(; info_plist, icon, launcher)`: the files that make a directory an application bundle: `Contents/Info.plist`, `Contents/Resources/icon.icns`, and the launcher at `Contents/MacOS/<CFBundleExecutable>`.
 - Icons: wherever an icon is accepted, it is a path. A `.png` or `.svg` picture is converted to `.icns`; a ready-made `.icns` is copied as it is.
 - `stage(layout::AppLayout, app)`: write the bundle skeleton into the directory `app`, e.g. `root/MyApp.app`.
-- `VolumeLayout(; view, background, window_size, window_center, app_position, applications_position, icons, icon)`: the installer window, consisting of:
-  - window and icon view options (`view`);
-  - the size of the window's icon area in points (`window_size`), by default the size of the background picture, so that the picture fills the window, and the centre of the window on the screen (`window_center`, by default `(640, 400)`). They give the view's `WindowBounds`, with the title bar and a shown sidebar added; bounds given in `view` are used as they are instead;
+- `VolumeLayout(; background, window_size, window_center, app_position, applications_position, icons, icon, view_options...)`: the installer window, consisting of:
+  - the size of the window's icon area in points (`window_size`), by default the size of the background picture, so that the picture fills the window, and the centre of the window on the screen (`window_center`, by default `(640, 400)`). They give the window's `WindowBounds`, with the title bar and a shown sidebar added, unless `WindowBounds` is given as a view option;
   - a background picture (`background`): a `.png` or `.svg` picture is converted to a `.tiff` with a 1× and a 2× representation for Retina displays, any other file is copied as it is. It is shown at its size in points, which for a PNG is its size in pixels times 72 / dpi, so a 2× export is saved at 144 dpi;
   - positions of the application, of the `Applications` link and of further items (`icons`);
-  - a volume icon (`icon`).
+  - a volume icon (`icon`);
+  - window and icon view options, given as further keywords named after the `ViewConfig` fields, e.g. `iconSize = 128`.
 - `stage(layout::VolumeLayout, root; bundle_name, volume_name)`: write the `Applications` link, `.background/`, `.VolumeIcon.icns` and `.DS_Store` into `root`. The bundle name is read from the one `*.app` in `root`, and the volume name defaults to the bundle name without `.app`.
 
 ## Images

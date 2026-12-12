@@ -88,8 +88,7 @@ end
 
 @testset "VolumeLayout with a background picture" begin
     # The picture is named by the layout alone; the view options do not know about it
-    view = ViewConfig(iconSize = 64)
-    layout = VolumeLayout(; background = "/somewhere/picture.tiff", window_size = (654, 422), view)
+    layout = VolumeLayout(; background = "/somewhere/picture.tiff", window_size = (654, 422), iconSize = 64)
     @test layout.background == "/somewhere/picture.tiff"
     @test layout.view.iconSize == 64
 
@@ -106,7 +105,7 @@ end
     @test read_dsstore(path)["."][:icvp]["backgroundType"] == 2
     @test read_dsstore(path)["."][:icvp]["iconSize"] == 64.0
 
-    DmgPack.materialize_dsstore(VolumeLayout(; view), path; bundle_name = "MyApp.app", volume_name = "MyApp")
+    DmgPack.materialize_dsstore(VolumeLayout(; iconSize = 64), path; bundle_name = "MyApp.app", volume_name = "MyApp")
     @test isnothing(read(path, DSStoreLayout).backgroundImageAlias)
     @test read_dsstore(path)["."][:icvp]["backgroundType"] == 0
 end
@@ -126,18 +125,21 @@ end
     write(svg, """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>""")
     @test VolumeLayout(; background = svg).view.WindowBounds == (440, 239, 400, 322)
 
-    # A shown sidebar widens the window; other options are kept
-    layout = VolumeLayout(; window_size = (500, 300), view = ViewConfig(SidebarWidth = 150, iconSize = 96))
+    # View options are passed on; a shown sidebar widens the window
+    layout = VolumeLayout(; window_size = (500, 300), SidebarWidth = 150, iconSize = 96)
     @test layout.view.WindowBounds == (315, 239, 650, 322)
     @test layout.view.iconSize == 96
-    @test VolumeLayout(; window_size = (500, 300), view = ViewConfig(SidebarWidth = 150, ShowSidebar = false)).view.WindowBounds ==
+    @test VolumeLayout(; window_size = (500, 300), SidebarWidth = 150, ShowSidebar = false).view.WindowBounds ==
         (390, 239, 500, 322)
-    @test_logs (:warn, r"toolbar") VolumeLayout(; view = ViewConfig(ShowToolbar = true))
+    @test_logs (:warn, r"toolbar") VolumeLayout(; ShowToolbar = true)
+    @test DmgPack.view_config(; window_size = (500, 300), SidebarWidth = 150, iconSize = 96) == layout.view
+    @test DmgPack.view_config(; WindowBounds = (1, 2, 3, 4), window_size = (500, 300)).WindowBounds == (1, 2, 3, 4)
 
-    # Bounds given in the view are kept as they are, and then the window is not described twice
-    @test VolumeLayout(; view = ViewConfig(WindowBounds = (1, 2, 3, 4)), background = picture).view.WindowBounds == (1, 2, 3, 4)
-    @test_throws ArgumentError VolumeLayout(; view = ViewConfig(WindowBounds = (1, 2, 3, 4)), window_center = (0, 0))
-    @test_throws ArgumentError VolumeLayout(; view = ViewConfig(WindowBounds = (1, 2, 3, 4)), window_size = (10, 10))
+    # Bounds given are used as they are
+    @test VolumeLayout(; WindowBounds = (1, 2, 3, 4)).view.WindowBounds == (1, 2, 3, 4)
+    @test VolumeLayout(; background = picture, WindowBounds = (1, 2, 3, 4), iconSize = 96).view ==
+        DmgPack.DSStore.ViewConfig(; WindowBounds = (1, 2, 3, 4), iconSize = 96)
+    @test_throws MethodError VolumeLayout(; iconsize = 96)       # an unknown option
 
     # A picture whose size is not known needs window_size
     jpg = joinpath(mktempdir(), "background.jpg")
@@ -204,8 +206,8 @@ end
     """)
     tinted = mktempdir()
     mkdir(joinpath(tinted, "MyApp.app"))
-    view = ViewConfig(backgroundColorRed = 0.0, backgroundColorGreen = 0.4, backgroundColorBlue = 1.0)
-    stage(VolumeLayout(; background = halves, view), tinted)
+    stage(VolumeLayout(; background = halves, backgroundColorRed = 0.0, backgroundColorGreen = 0.4,
+                       backgroundColorBlue = 1.0), tinted)
     tiff = joinpath(tinted, ".background", "halves.tiff")
     flat = open(io -> DmgPack.IconTools.TIFF.pixels(io, first(DmgPack.IconTools.TIFF.images(io))), tiff)
     rgb(p) = (Float64(p.r), Float64(p.g), Float64(p.b))
