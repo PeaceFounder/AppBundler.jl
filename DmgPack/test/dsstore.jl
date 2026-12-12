@@ -16,7 +16,7 @@ background(path) = read_dsstore(path)["."][:icvp]["backgroundImageAlias"]
     # The background is part of the layout as an alias, not of the view options
     entry = records(DSStoreLayout(["MyApp.app" => (1, 2)], opts))["."]
     @test entry[:icvl] == "icnv"
-    @test !haskey(entry[:bwsp], "WindowBounds")                  # none given: left to Finder
+    @test entry[:bwsp]["WindowBounds"] == "{{200, 120}, {600, 360}}"   # always written, the default if none given
     @test entry[:icvp]["backgroundType"] == 0
     @test !haskey(entry[:icvp], "backgroundImageAlias")
     @test ViewConfig(entry) == opts

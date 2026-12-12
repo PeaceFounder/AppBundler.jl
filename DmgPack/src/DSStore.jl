@@ -33,9 +33,8 @@ Finder view options of a folder, as stored in its `bwsp` (window), `icvp`
 are the values Finder wrote for a typical application disk image.
 
 Window (`bwsp`):
-- `WindowBounds`: `(x, y, width, height)` of the window, in points, the title bar included; `nothing`
-  leaves it out and Finder picks the window. `DmgPack.VolumeLayout` works it out from the size of the
-  background picture
+- `WindowBounds`: `(x, y, width, height)` of the window, in points, the title bar included.
+  `DmgPack.VolumeLayout` works it out from the size of the background picture
 - `ShowSidebar`, `ContainerShowSidebar`, `SidebarWidth`
 - `ShowToolbar`, `ShowTabView`, `ShowStatusBar`, `ShowPathbar`
 
@@ -54,7 +53,7 @@ the picture is part of a [`DSStoreLayout`](@ref) as an alias, see [`background_a
 """
 Base.@kwdef struct ViewConfig
     # Window (bwsp)
-    WindowBounds::Union{Nothing, NTuple{4, Int}} = nothing
+    WindowBounds::NTuple{4, Int} = (200, 120, 600, 360)
     ShowSidebar::Bool = true
     ContainerShowSidebar::Bool = true
     SidebarWidth::Int = 0
@@ -214,11 +213,7 @@ end
 # The `.` entry of a `.DS_Store`: `:bwsp`, `:icvp`, `:vSrn` and, unless `view.icvl` is `nothing`, `:icvl`
 function folder_records(view::ViewConfig, backgroundImageAlias::Union{Alias, Nothing})
     bwsp = Dict{Any, Any}(String(k) => getfield(view, k) for k in BWSP_KEYS)
-    if isnothing(view.WindowBounds)
-        delete!(bwsp, "WindowBounds")
-    else
-        bwsp["WindowBounds"] = format_bounds(view.WindowBounds)
-    end
+    bwsp["WindowBounds"] = format_bounds(view.WindowBounds)
     icvp = Dict{Any, Any}(String(k) => getfield(view, k) for k in ICVP_KEYS)
     icvp["backgroundType"] = isnothing(backgroundImageAlias) ? 0 : 2
     isnothing(backgroundImageAlias) || (icvp["backgroundImageAlias"] = backgroundImageAlias)
