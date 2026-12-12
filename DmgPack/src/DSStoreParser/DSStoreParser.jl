@@ -8,6 +8,9 @@ using Dates
 
 export DSStore, Record, value, read_dsstore, write_dsstore, Alias, target_path
 
+# This module grew out of the DSStoreParser module of Trash.jl by tecosaur, which parses .DS_Store files:
+# https://github.com/tecosaur/Trash.jl/blob/b2729f4749cdf36dbf63cedbdb7c24bb37545e1b/src/darwin.jl#L62-L345
+#
 # References:
 # - https://0day.work/parsing-the-ds_store-file-format
 # - https://metacpan.org/dist/Mac-Finder-DSStore/view/DSStoreFormat.pod

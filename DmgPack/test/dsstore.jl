@@ -16,6 +16,7 @@ background(path) = read_dsstore(path)["."][:icvp]["backgroundImageAlias"]
     # The background is part of the layout as an alias, not of the view options
     entry = records(DSStoreLayout(["MyApp.app" => (1, 2)], opts))["."]
     @test entry[:icvl] == "icnv"
+    @test !haskey(entry[:bwsp], "WindowBounds")                  # none given: left to Finder
     @test entry[:icvp]["backgroundType"] == 0
     @test !haskey(entry[:icvp], "backgroundImageAlias")
     @test ViewConfig(entry) == opts
@@ -87,10 +88,15 @@ end
 
 @testset "VolumeLayout with a background picture" begin
     # The picture is named by the layout alone; the view options do not know about it
-    view = ViewConfig(iconSize = 64)
-    layout = VolumeLayout(; background = "/somewhere/picture.tiff", view)
+    layout = VolumeLayout(; background = "/somewhere/picture.tiff", window_size = (654, 422), iconSize = 64)
     @test layout.background == "/somewhere/picture.tiff"
-    @test layout.view == view
+    @test layout.view.iconSize == 64
+
+    # A ready-made TIFF keeps its name; PNG and SVG pictures are converted to TIFF
+    @test DmgPack.background_path(layout) == ".background/picture.tiff"
+    @test DmgPack.background_path(VolumeLayout(; background = "/somewhere/bg.svg", window_size = (100, 100))) == ".background/bg.tiff"
+    @test DmgPack.background_path(VolumeLayout(; background = "/somewhere/bg.PNG", window_size = (100, 100))) == ".background/bg.tiff"
+    @test DmgPack.background_path(VolumeLayout(; background = "/somewhere/bg.jpg", window_size = (100, 100))) == ".background/bg.jpg"
 
     # The .DS_Store written from the layout refers to the picture where it is staged
     path = joinpath(mktempdir(), "DS_Store")
@@ -99,9 +105,55 @@ end
     @test read_dsstore(path)["."][:icvp]["backgroundType"] == 2
     @test read_dsstore(path)["."][:icvp]["iconSize"] == 64.0
 
-    DmgPack.materialize_dsstore(VolumeLayout(; view), path; bundle_name = "MyApp.app", volume_name = "MyApp")
+    DmgPack.materialize_dsstore(VolumeLayout(; iconSize = 64), path; bundle_name = "MyApp.app", volume_name = "MyApp")
     @test isnothing(read(path, DSStoreLayout).backgroundImageAlias)
     @test read_dsstore(path)["."][:icvp]["backgroundType"] == 0
+end
+
+@testset "Window bounds" begin
+    # Centred at (640, 400) by default; the title bar is added to the height of the icon area
+    @test VolumeLayout().view.WindowBounds == (340, 220, 600, 360)
+    @test VolumeLayout(; window_size = (500, 300)).view.WindowBounds == (390, 239, 500, 322)
+
+    # The window takes the size of the background picture: 654×422 points
+    picture = joinpath(pkgdir(DmgPack), "assets/background.svg")
+    @test VolumeLayout(; background = picture).view.WindowBounds == (313, 178, 654, 444)
+    @test VolumeLayout(; background = picture, window_center = (427, 322)).view.WindowBounds == (100, 100, 654, 444)
+    @test VolumeLayout(; background = picture, window_size = (300, 200)).view.WindowBounds == (490, 289, 300, 222)
+
+    svg = joinpath(mktempdir(), "background.svg")
+    write(svg, """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>""")
+    @test VolumeLayout(; background = svg).view.WindowBounds == (440, 239, 400, 322)
+
+    # View options are passed on; a shown sidebar widens the window
+    layout = VolumeLayout(; window_size = (500, 300), SidebarWidth = 150, iconSize = 96)
+    @test layout.view.WindowBounds == (315, 239, 650, 322)
+    @test layout.view.iconSize == 96
+    @test VolumeLayout(; window_size = (500, 300), SidebarWidth = 150, ShowSidebar = false).view.WindowBounds ==
+        (390, 239, 500, 322)
+    @test_logs (:warn, r"toolbar") VolumeLayout(; ShowToolbar = true)
+    @test DmgPack.view_config(; window_size = (500, 300), SidebarWidth = 150, iconSize = 96) == layout.view
+    @test DmgPack.view_config(; WindowBounds = (1, 2, 3, 4), window_size = (500, 300)).WindowBounds == (1, 2, 3, 4)
+
+    # Bounds given are used as they are
+    @test VolumeLayout(; WindowBounds = (1, 2, 3, 4)).view.WindowBounds == (1, 2, 3, 4)
+    @test VolumeLayout(; background = picture, WindowBounds = (1, 2, 3, 4), iconSize = 96).view ==
+        DmgPack.DSStore.ViewConfig(; WindowBounds = (1, 2, 3, 4), iconSize = 96)
+    @test_throws MethodError VolumeLayout(; iconsize = 96)       # an unknown option
+
+    # A picture whose size is not known needs window_size
+    jpg = joinpath(mktempdir(), "background.jpg")
+    write(jpg, "jpeg bytes")
+    @test_throws ArgumentError VolumeLayout(; background = jpg)
+    @test VolumeLayout(; background = jpg, window_size = (654, 422)).view.WindowBounds == (313, 178, 654, 444)
+    @test_throws ArgumentError VolumeLayout(; background = "/somewhere/missing.png")
+    @test_throws ArgumentError VolumeLayout(; window_size = (0, 100))
+    @test_throws ArgumentError VolumeLayout(; window_center = (1, 2, 3))
+
+    # Written to the .DS_Store
+    path = joinpath(mktempdir(), "DS_Store")
+    DmgPack.materialize_dsstore(VolumeLayout(; background = picture), path; bundle_name = "MyApp.app", volume_name = "MyApp")
+    @test read(path, DSStoreLayout).view.WindowBounds == (313, 178, 654, 444)
 end
 
 @testset "Staging a volume layout" begin
@@ -131,21 +183,41 @@ end
     # Without the link, with a background picture and an extra icon
     root = mktempdir()
     mkdir(joinpath(root, "MyApp.app"))
-    picture = joinpath(mktempdir(), "bg.png")
-    write(picture, "not really a picture")
+    picture = joinpath(mktempdir(), "bg.svg")
+    cp(joinpath(pkgdir(DmgPack), "assets/background.svg"), picture)
     layout = VolumeLayout(; background = picture, applications_position = nothing, icons = ["README.txt" => (300, 280)])
     stage(layout, root)
 
     @test !ispath(joinpath(root, "Applications")) && !islink(joinpath(root, "Applications"))
-    @test read(joinpath(root, ".background", "bg.png")) == read(picture)
+    # An SVG is converted to TIFF, rendered at 1× and 2×
+    @test !ispath(joinpath(root, ".background", "bg.svg"))
+    converted = DmgPack.IconTools.TIFF.images(joinpath(root, ".background", "bg.tiff"))
+    @test [(c.width, c.height, c.xdpi) for c in converted] == [(654, 422, 72.0), (1308, 844, 144.0)]
     d = read_dsstore(joinpath(root, ".DS_Store"))
     @test !haskey(d, "Applications")
     @test d["README.txt"][:Iloc] == (300, 280)
+
+    # Transparent parts of a converted picture get the window's background colour
+    halves = joinpath(mktempdir(), "halves.svg")
+    write(halves, """
+    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">
+      <rect width="10" height="10" fill="#ff0000"/>
+    </svg>
+    """)
+    tinted = mktempdir()
+    mkdir(joinpath(tinted, "MyApp.app"))
+    stage(VolumeLayout(; background = halves, backgroundColorRed = 0.0, backgroundColorGreen = 0.4,
+                       backgroundColorBlue = 1.0), tinted)
+    tiff = joinpath(tinted, ".background", "halves.tiff")
+    flat = open(io -> DmgPack.IconTools.TIFF.pixels(io, first(DmgPack.IconTools.TIFF.images(io))), tiff)
+    rgb(p) = (Float64(p.r), Float64(p.g), Float64(p.b))
+    @test all(isapprox.(rgb(flat[5, 3]), (1.0, 0.0, 0.0); atol = 1 / 255))     # the red half
+    @test all(isapprox.(rgb(flat[5, 17]), (0.0, 0.4, 1.0); atol = 1 / 255))    # the window colour
     @test d["."][:icvp]["backgroundType"] == 2
-    @test target_path(background(joinpath(root, ".DS_Store"))) == "/Volumes/MyApp/.background/bg.png"   # named after the bundle
+    @test target_path(background(joinpath(root, ".DS_Store"))) == "/Volumes/MyApp/.background/bg.tiff"   # named after the bundle
 
     stage(layout, root; volume_name = "MyApp Installer")
-    @test target_path(background(joinpath(root, ".DS_Store"))) == "/Volumes/MyApp Installer/.background/bg.png"
+    @test target_path(background(joinpath(root, ".DS_Store"))) == "/Volumes/MyApp Installer/.background/bg.tiff"
     @test DmgPack.default_volume_name(root) == "MyApp"
     @test !ispath(joinpath(root, ".VolumeIcon.icns"))
 

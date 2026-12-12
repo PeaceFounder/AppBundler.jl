@@ -34,7 +34,7 @@ function compare(root_a, root_b)
 end
 
 const ICON = joinpath(pkgdir(DmgPack.IconTools), "assets/icon.png")
-const BACKGROUND = joinpath(pkgdir(DmgPack), "assets/background.png")
+const BACKGROUND = joinpath(pkgdir(DmgPack), "assets/background.svg")
 const VOLUME_NAME = "MyApp Installer"
 
 const INFO_PLIST = """
