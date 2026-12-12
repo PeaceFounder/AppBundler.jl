@@ -28,8 +28,7 @@ example = match(r"```julia\n(.*?)```"s, read(README, String))[1]
 
 dir = mktempdir()
 cp(joinpath(pkgdir(DmgPack.IconTools), "assets/icon.svg"), joinpath(dir, "icon.svg"))
-# DmgPack copies the background picture without reading it, so its own PNG stands in for the TIFF
-cp(joinpath(pkgdir(DmgPack), "assets/background.png"), joinpath(dir, "background.tiff"))
+cp(joinpath(pkgdir(DmgPack), "assets/background.png"), joinpath(dir, "background.png"))
 
 sandbox = Module(:ReadmeExample)
 Core.eval(sandbox, :(const info_plist = $INFO_PLIST))

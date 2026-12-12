@@ -187,13 +187,28 @@ position(p) = length(p) == 2 ? (Int(p[1]), Int(p[2])) :
     throw(ArgumentError("an icon position is (x, y), got $(repr(p))"))
 
 """
-    VolumeLayout(; view = ViewConfig(), background = nothing, app_position = (161, 150),
+    VolumeLayout(; view = ViewConfig(), background = nothing, window_size = nothing,
+                 window_center = (640, 400), app_position = (161, 150),
                  applications_position = (432, 150), icons = [], icon = nothing)
 
 How the root folder of the disk image is presented when it is opened in Finder:
 
-- `view`: window and icon view options, see [`DSStore.ViewConfig`](@ref)
-- `background`: path of a picture shown behind the icons, copied to `.background/` on the volume; `nothing` for none
+- `view`: window and icon view options, see [`DSStore.ViewConfig`](@ref). Its `WindowBounds` is
+  worked out from `window_size` and `window_center`, unless `view` gives it; then neither of those two
+  may be passed
+- `background`: path of a picture shown behind the icons, written to `.background/` on the volume; `nothing` for none.
+  A `.png` or `.svg` picture is converted to a `.tiff` file with a 1× and a 2× representation (see
+  `IconTools.totiff`), so that it is sharp on Retina displays; any other file, such as a ready-made `.tiff`, is
+  copied as it is. Transparent parts of a converted picture get the window's background colour, `view`'s
+  `backgroundColorRed`, `backgroundColorGreen` and `backgroundColorBlue`, white by default, as Finder shows no
+  background picture with an alpha channel. The picture is shown at its size in points: a PNG's at 72 dpi unless its resolution says
+  otherwise, so a 2× export is saved at 144 dpi; an SVG's at one CSS pixel per point
+- `window_size`: `(width, height)` of the window's icon area in points, the area `app_position` and
+  `icons` are measured in. It defaults to the size of `background` (see `IconTools.pointsize`, which
+  reads `.png`, `.svg` and `.tiff` pictures), so that the picture fills the window, and to
+  `(600, 338)` without one. The title bar and, when shown, the sidebar are added to it
+- `window_center`: `(x, y)` of the centre of the window on the screen, in points from its top left
+  corner; the window keeps it whatever its size
 - `app_position`: `(x, y)` of the application icon in the window
 - `applications_position`: `(x, y)` of the `Applications` link the application is dragged onto; `nothing` leaves the link out
 - `icons`: `name => (x, y)` for any other item placed in the volume root
@@ -215,12 +230,81 @@ struct VolumeLayout
     icon::Union{String, Nothing}
 end
 
-# Where the background picture of a layout is on the volume, relative to its root
-background_path(layout::VolumeLayout) =
-    isnothing(layout.background) ? nothing : ".background/" * basename(layout.background)
+# Background pictures converted to a TIFF file with a representation per display scale
+const CONVERTED_BACKGROUNDS = (".png", ".svg")
 
-function VolumeLayout(; view = ViewConfig(), background = nothing, app_position = (161, 150),
-                      applications_position = (432, 150), icons = [], icon = nothing)
+converts_background(path) = lowercase(splitext(path)[2]) in CONVERTED_BACKGROUNDS
+
+# Where the background picture of a layout is on the volume, relative to its root
+function background_path(layout::VolumeLayout)
+    isnothing(layout.background) && return nothing
+    name = basename(layout.background)
+    converts_background(name) && (name = first(splitext(name)) * ".tiff")
+    return ".background/" * name
+end
+
+# The background picture at `destination`: converted to TIFF, its transparent parts flattened
+# onto `plate`, or copied
+function materialize_background(source::String, destination; plate = IconTools.RGBA(1.0, 1.0, 1.0, 1.0))
+    isfile(source) || throw(ArgumentError("background: $source does not exist"))
+    mkpath(dirname(destination))
+    if converts_background(source)
+        write(destination, IconTools.totiff(source; plate))
+    else
+        cp(source, destination; force = true)
+    end
+    return
+end
+
+# Finder's title bar, which `WindowBounds` includes, with the toolbar hidden
+const TITLEBAR_HEIGHT = 22
+const DEFAULT_WINDOW_SIZE = (600, 338)
+const DEFAULT_WINDOW_CENTER = (640, 400)
+
+point_pair(p, what) = length(p) == 2 ? (Int(p[1]), Int(p[2])) :
+    throw(ArgumentError("$what is a pair of numbers, got $(repr(p))"))
+
+# Size of a background picture in points, which the window is given by default
+function background_size(path::AbstractString)
+    isfile(path) || throw(ArgumentError("background: $path does not exist"))
+    lowercase(splitext(path)[2]) in (".png", ".svg", ".tif", ".tiff") ||
+        throw(ArgumentError("background: the size of $(basename(path)) is not known; pass `window_size`"))
+    return IconTools.pointsize(path)
+end
+
+"""
+    window_bounds(view, window_size, window_center) -> (x, y, width, height)
+
+`WindowBounds` of a window centred at `window_center` with an icon area of `window_size`: the
+title bar is added to the height and, when `view.ShowSidebar`, `view.SidebarWidth` to the width.
+The toolbar, tab bar, status bar and path bar are not accounted for; showing them warns.
+"""
+function window_bounds(view::ViewConfig, (w, h), (cx, cy))
+    (w > 0 && h > 0) || throw(ArgumentError("window_size must be positive, got $((w, h))"))
+    (view.ShowToolbar || view.ShowTabView || view.ShowStatusBar || view.ShowPathbar) &&
+        @warn "window_size is the icon area; the toolbar, tab bar, status bar and path bar are not added to it"
+    width = w + (view.ShowSidebar ? view.SidebarWidth : 0)
+    height = h + TITLEBAR_HEIGHT
+    return (cx - width ÷ 2, cy - height ÷ 2, width, height)
+end
+
+# `view` with other window bounds
+with_bounds(view::ViewConfig, bounds) =
+    ViewConfig(; (name => getfield(view, name) for name in fieldnames(ViewConfig) if name !== :WindowBounds)...,
+               WindowBounds = bounds)
+
+function VolumeLayout(; view = ViewConfig(), background = nothing, window_size = nothing, window_center = nothing,
+                      app_position = (161, 150), applications_position = (432, 150), icons = [], icon = nothing)
+
+    if isnothing(view.WindowBounds)
+        area = !isnothing(window_size) ? point_pair(window_size, "window_size") :
+               !isnothing(background) ? background_size(background) : DEFAULT_WINDOW_SIZE
+        center = isnothing(window_center) ? DEFAULT_WINDOW_CENTER : point_pair(window_center, "window_center")
+        view = with_bounds(view, window_bounds(view, area, center))
+    elseif !isnothing(window_size) || !isnothing(window_center)
+        throw(ArgumentError("give the window either as view.WindowBounds or with window_size and window_center, not both"))
+    end
+
     return VolumeLayout(view, background, position(app_position),
                         isnothing(applications_position) ? nothing : position(applications_position),
                         Pair{String, Position}[String(name) => position(p) for (name, p) in icons],
@@ -289,9 +373,11 @@ function stage(layout::VolumeLayout, root::String; bundle_name = find_bundle(roo
     isdir(root) || error("Volume root $root is not a directory")
 
     if !isnothing(layout.background)
-        destination = joinpath(root, background_path(layout))
-        mkpath(dirname(destination))
-        cp(layout.background, destination; force = true)
+        # Finder shows no background from a TIFF with an alpha channel, so transparent parts of
+        # the picture get the window's background colour
+        view = layout.view
+        plate = IconTools.RGBA(view.backgroundColorRed, view.backgroundColorGreen, view.backgroundColorBlue, 1.0)
+        materialize_background(layout.background, joinpath(root, background_path(layout)); plate)
     end
 
     if !isnothing(layout.icon)
