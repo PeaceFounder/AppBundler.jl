@@ -2,8 +2,9 @@
 #
 # Builds `MyApp.dmg` with the installer window of the Claude desktop app's disk image: the same
 # view options and icon positions as its `.DS_Store` (test/dsstoreparser/fixtures/claude-dmg.DS_Store),
-# spelled out below. It uses its own background picture of the same size (assets/background.png),
-# and the IconTools example icon for the application and the volume. The window is not spelled
+# spelled out below. It uses its own background picture of the same size, drawn as an SVG
+# (assets/background.svg) and converted to a TIFF with a 1× and a 2× representation, and the
+# IconTools example icon for the application and the volume. The window is not spelled
 # out: VolumeLayout sizes it to the picture and centres it where Claude's window is centred, which
 # gives Claude's WindowBounds. On macOS, the built image is checked with `DmgPack.validate`, then
 # opened in Finder for a look.
@@ -18,15 +19,16 @@
 #
 # `background` replaces the picture, e.g. /Volumes/Claude/.background/background.tiff when the
 # Claude image is mounted, to compare the two windows side by side. A .png or .svg picture is
-# converted to a TIFF with a 1× and a 2× representation; to see the 2× one, give an SVG or a 2× PNG
-# saved at 144 dpi and look at the window on a Retina display (and at the 1× one on an external
-# 1× display). The window takes the picture's size in points and keeps its centre.
+# converted to a TIFF with a 1× and a 2× representation (a PNG has a 2× one only when saved at
+# 144 dpi), as the default SVG is; look at the window on a Retina display for the 2× one and on an
+# external 1× display for the 1× one. The window takes the picture's size in points and keeps its
+# centre.
 #
 # What to look for in Finder:
 # - the window opens at the bounds printed by the script, (100, 100), 654 × 444 points for the
 #   default picture, without toolbar, sidebar or status bar
 # - the background fills the window exactly, with no margin or scroll bar, and the arrow between
-#   the two icons; it is sharp on a Retina display when the picture has a 2× representation
+#   the two icons; the text and the arrow are sharp on a Retina display
 # - MyApp (left) and Applications (right) at the ends of the arrow, as 140 pt icons with 12 pt labels
 # - the mounted disk shows the application's icon on the desktop and in the Finder sidebar
 # - the window title is the volume name, "MyApp"
@@ -67,7 +69,7 @@ function install_app(app_stage)
 end
 
 destination = length(ARGS) >= 1 ? abspath(ARGS[1]) : joinpath(mktempdir(), "MyApp.dmg")
-background = length(ARGS) >= 2 ? abspath(ARGS[2]) : joinpath(DMGPACK, "assets/background.png")
+background = length(ARGS) >= 2 ? abspath(ARGS[2]) : joinpath(DMGPACK, "assets/background.svg")
 icon = joinpath(pkgdir(IconTools), "assets/icon.png")
 
 # The view options of the Claude disk image, spelled out (the other ViewConfig defaults match it too)
