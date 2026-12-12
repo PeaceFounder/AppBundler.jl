@@ -299,11 +299,14 @@ function view_config(; window_size = DEFAULT_WINDOW_SIZE, window_center = DEFAUL
 end
 
 function VolumeLayout(; background = nothing,
+                      view = nothing,
                       window_size = isnothing(background) ? DEFAULT_WINDOW_SIZE : background_size(background),
                       window_center = DEFAULT_WINDOW_CENTER, app_position = (161, 150),
                       applications_position = (432, 150), icons = [], icon = nothing, view_options...)
 
-    view = view_config(; window_size, window_center, view_options...)
+    if isnohting(view)
+        view = view_config(; window_size, window_center, view_options...)
+    end
 
     return VolumeLayout(view, background, position(app_position),
                         isnothing(applications_position) ? nothing : position(applications_position),
