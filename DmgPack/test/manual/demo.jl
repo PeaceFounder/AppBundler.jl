@@ -15,18 +15,10 @@
 # Silicon does not run unsigned code; on macOS the signature gets a secure timestamp from Apple's
 # time-stamp server, as validation requires, so it needs a network connection.
 #
-#     julia --project=DmgPack DmgPack/test/manual/demo.jl [output.dmg] [background]
-#
-# `background` replaces the picture, e.g. /Volumes/Claude/.background/background.tiff when the
-# Claude image is mounted, to compare the two windows side by side. A .png or .svg picture is
-# converted to a TIFF with a 1× and a 2× representation (a PNG has a 2× one only when saved at
-# 144 dpi), as the default SVG is; look at the window on a Retina display for the 2× one and on an
-# external 1× display for the 1× one. The window takes the picture's size in points and keeps its
-# centre.
+#     julia --project=DmgPack DmgPack/test/manual/demo.jl [output.dmg]
 #
 # What to look for in Finder:
-# - the window opens at the bounds printed by the script, (100, 100), 654 × 444 points for the
-#   default picture, without toolbar, sidebar or status bar
+# - the window opens at (100, 100), 654 × 444 points, without toolbar, sidebar or status bar
 # - the background fills the window exactly, with no margin or scroll bar, and the arrow between
 #   the two icons; the text and the arrow are sharp on a Retina display
 # - MyApp (left) and Applications (right) at the ends of the arrow, as 140 pt icons with 12 pt labels
@@ -69,7 +61,7 @@ function install_app(app_stage)
 end
 
 destination = length(ARGS) >= 1 ? abspath(ARGS[1]) : joinpath(mktempdir(), "MyApp.dmg")
-background = length(ARGS) >= 2 ? abspath(ARGS[2]) : joinpath(DMGPACK, "assets/background.svg")
+background = joinpath(DMGPACK, "assets/background.svg")
 icon = joinpath(pkgdir(IconTools), "assets/icon.png")
 
 # Claude's window is (100, 100, 654, 444): a 654 × 422 point picture, a 22 point title bar, and
@@ -82,7 +74,6 @@ layout = VolumeLayout(; background, icon, window_center = (427, 322),
                       iconSize = 140, textSize = 12, labelOnBottom = true, showIconPreview = true,
                       arrangeBy = "none", gridSpacing = 100,
                       icvl = nothing)        # the Claude .DS_Store has no view style record
-println("Window bounds: ", layout.view.WindowBounds, " for a ", IconTools.pointsize(background), " point background")
 
 const INFO_PLIST = """
 <?xml version="1.0" encoding="UTF-8"?>

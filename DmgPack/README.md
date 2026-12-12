@@ -30,13 +30,47 @@ unpack("MyApp.dmg", mktempdir())                  # -> (; volume_name = "MyApp I
 - `AppLayout(; info_plist, icon, launcher)`: the files that make a directory an application bundle: `Contents/Info.plist`, `Contents/Resources/icon.icns`, and the launcher at `Contents/MacOS/<CFBundleExecutable>`.
 - Icons: wherever an icon is accepted, it is a path. A `.png` or `.svg` picture is converted to `.icns`; a ready-made `.icns` is copied as it is.
 - `stage(layout::AppLayout, app)`: write the bundle skeleton into the directory `app`, e.g. `root/MyApp.app`.
-- `VolumeLayout(; background, window_size, window_center, app_position, applications_position, icons, icon, view_options...)`: the installer window, consisting of:
-  - the size of the window's icon area in points (`window_size`), by default the size of the background picture, so that the picture fills the window, and the centre of the window on the screen (`window_center`, by default `(640, 400)`). They give the window's `WindowBounds`, with the title bar and a shown sidebar added, unless `WindowBounds` is given as a view option;
-  - a background picture (`background`): a `.png` or `.svg` picture is converted to a `.tiff` with a 1× and a 2× representation for Retina displays, any other file is copied as it is. It is shown at its size in points, which for a PNG is its size in pixels times 72 / dpi, so a 2× export is saved at 144 dpi;
-  - positions of the application, of the `Applications` link and of further items (`icons`);
-  - a volume icon (`icon`);
-  - window and icon view options, given as further keywords named after the `ViewConfig` fields, e.g. `iconSize = 128`.
+- `VolumeLayout(; ...)`: the installer window, see [the next section](#the-installer-window-volumelayout).
 - `stage(layout::VolumeLayout, root; bundle_name, volume_name)`: write the `Applications` link, `.background/`, `.VolumeIcon.icns` and `.DS_Store` into `root`. The bundle name is read from the one `*.app` in `root`, and the volume name defaults to the bundle name without `.app`.
+
+## The installer window: `VolumeLayout`
+
+```julia
+VolumeLayout(; background = nothing, window_size = <size of background>, window_center = (640, 400),
+             app_position = (161, 150), applications_position = (432, 150), icons = [], icon = nothing,
+             view_options...)
+```
+
+A `VolumeLayout` describes how Finder shows the volume root when the image is opened. It names neither the application nor the volume: `stage` reads the bundle name from the volume root and takes the volume name as a keyword. All sizes and positions are in points.
+
+- `background`: path of a picture shown behind the icons, or `nothing` for none. A `.png` or `.svg` picture is converted to a `.tiff` with a 1× and a 2× representation, so that it is sharp on Retina displays; any other file, such as a ready-made `.tiff`, is copied as it is. The picture is shown at its size in points: an SVG at one CSS pixel per point, a PNG at its size in pixels times 72 / dpi, so a 2× export is saved at 144 dpi. Finder shows no background from a picture with an alpha channel, so transparent parts of a converted picture are filled with the window's background colour (the `backgroundColor*` view options, white by default).
+- `window_size`: `(width, height)` of the window's icon area, the area the icon positions are measured in. It defaults to the size of `background`, so that the picture fills the window, and to `(600, 338)` without one. A picture whose size cannot be read, such as a `.jpg`, needs it given.
+- `window_center`: `(x, y)` of the centre of the window on the screen, measured from its top left corner. The window keeps it whatever its size.
+- `app_position`: `(x, y)` of the application's icon in the window.
+- `applications_position`: `(x, y)` of the `Applications` link the application is dragged onto; `nothing` leaves the link out.
+- `icons`: `name => (x, y)` for any other item placed in the volume root, such as a README.
+- `icon`: the volume's icon, shown for the mounted disk on the desktop and in Finder's sidebar: a `.png` or `.svg` picture, converted to `.icns`, or a ready-made `.icns`; `nothing` for the default disk icon. macOS shows it only when the volume is flagged as having a custom icon, which `HFSPlusBackend` does and `XorrisoBackend` cannot.
+- `view_options...`: every other keyword is a window or icon view option, passed on to `ViewConfig` under the name of its key in the `.DS_Store`. A misspelled name is an error. The options, with their defaults:
+
+  | Option | Default | |
+  |---|---|---|
+  | `iconSize`, `textSize` | `140`, `12` | size of the icons and of their labels |
+  | `labelOnBottom` | `true` | labels below the icons rather than beside them |
+  | `showIconPreview`, `showItemInfo` | `true`, `false` | thumbnails of the files' contents; item details under the labels |
+  | `backgroundColorRed`, `backgroundColorGreen`, `backgroundColorBlue` | `1.0` each | window colour, also behind transparent parts of a converted picture; 0.0 to 1.0 |
+  | `WindowBounds` | worked out | `(x, y, width, height)` of the whole window |
+
+`WindowBounds` is worked out from `window_size` and `window_center`: the 22-point title bar is added to the height and, when the sidebar is shown, `SidebarWidth` to the width, and the window is centred on `window_center`. Toolbar, tab, status and path bars, when shown, take height that is not added, so the icon area comes out smaller than `window_size`; showing them gives a warning. Given as a view option, `WindowBounds` is used as it is, the title bar included, and `window_size` and `window_center` are not looked at.
+
+```julia
+# The installer window of a 654 × 422 point picture, centred at (427, 322): WindowBounds (100, 100, 654, 444)
+VolumeLayout(; background = "background.svg", icon = "icon.svg", window_center = (427, 322),
+             app_position = (197, 195), applications_position = (473, 195),
+             iconSize = 128, textSize = 13)
+
+# Bounds given as they are
+VolumeLayout(; background = "background.tiff", WindowBounds = (100, 100, 654, 444))
+```
 
 ## Images
 
@@ -69,21 +103,6 @@ unpack("MyApp.dmg", mktempdir())                  # -> (; volume_name = "MyApp I
   validate("MyApp.dmg"; notarized = true)     # after notarization and stapling
   ```
 
-## `DmgPack.DSStore`: Finder layouts
-
-- `DSStoreLayout(icons, view = ViewConfig(); backgroundImageAlias = nothing)`: how Finder presents a folder, holding:
-  - the view options;
-  - an icon position for each `name => (x, y)`;
-  - the alias of the background picture.
-
-  It is read and written with Julia's `read(path, DSStoreLayout)` and `write(path, layout)`, on paths or IO.
-- `ViewConfig(; kwargs...)`: window and icon view options. Field names are the `.DS_Store` plist keys, e.g. `WindowBounds`, `iconSize` and `textSize`. Also exported by `DmgPack`, since `VolumeLayout` takes it.
-- `background_alias(volume_name, image_path; kwargs...)`: the alias through which Finder finds a background picture on a given volume.
-- `bind_volume(alias_or_layout, volume_name)`: the same alias, or layout, pointed at another volume.
-- `read_dsstore(path)` and `write_dsstore(path, records)`: the raw records of a `.DS_Store`, for anything the layout does not cover. Lower still, `DmgPack.DSStoreParser` reads and writes the file format, binary property lists and Mac aliases.
-
-Other names in the module, such as `materialize_dsstore`, `find_bundle`, `clean_app_stage` and `check_volume_name`, are internal and may change.
-
 ## Tests
 
 `Pkg.test()` runs the parser, layout, HFS+ and packing tests on any platform; the signing test needs the launcher artifact installed by `Pkg.build("DmgPack")`.
@@ -91,5 +110,5 @@ Other names in the module, such as `materialize_dsstore`, `find_bundle`, `clean_
 `test/manual/demo.jl` builds an image with the installer window of a real application and checks it against that application's `.DS_Store`. On macOS it opens the image in Finder, with a checklist of what to look for. The application it builds shows a dialog when launched.
 
 ```
-julia --project=DmgPack DmgPack/test/manual/demo.jl [output.dmg] [background]
+julia --project=DmgPack DmgPack/test/manual/demo.jl [output.dmg]
 ```

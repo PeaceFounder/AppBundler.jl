@@ -19,7 +19,7 @@ IconTools = {path = "../IconTools"}
 [compat]
 Base64 = "1"
 Downloads = "1.6"
-IconTools = "0.1"
+IconTools = ["0.1", "0.2"]
 Makemsix_jll = "1.7.241"
 OpenSSL_CLI_jll = "3.5"
 Random = "1"
