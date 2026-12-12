@@ -77,12 +77,12 @@ tiff_images(bytes) = TIFF.images(IOBuffer(bytes))
     io = IOBuffer(TIFF.encode([translucent => 72]))
     @test TIFF.pixels(io, only(TIFF.images(io))) == img
 
-    # several strips, and a second image at another resolution
-    wide = [RGB{N0f8}((i % 7) / 7, (j % 11) / 11, 0.5) for i in 1:200, j in 1:100]
+    # several strips (of 64 KiB: 218 rows of 100 pixels), and a second image at another resolution
+    wide = [RGB{N0f8}((i % 7) / 7, (j % 11) / 11, 0.5) for i in 1:500, j in 1:100]
     io = IOBuffer(TIFF.encode([img => 72, wide => 144]))
     a, b = TIFF.images(io)
     @test length(b.tags[TIFF.STRIP_OFFSETS]) > 1
-    @test (b.width, b.height, b.xdpi) == (100, 200, 144.0)
+    @test (b.width, b.height, b.xdpi) == (100, 500, 144.0)
     @test TIFF.pixels(io, a) == img
     @test TIFF.pixels(io, b) == wide
 
