@@ -116,7 +116,7 @@ end
     @test VolumeLayout(; window_size = (500, 300)).view.WindowBounds == (390, 239, 500, 322)
 
     # The window takes the size of the background picture: 654×422 points
-    picture = joinpath(pkgdir(DmgPack), "assets/background.png")
+    picture = joinpath(pkgdir(DmgPack), "assets/background.svg")
     @test VolumeLayout(; background = picture).view.WindowBounds == (313, 178, 654, 444)
     @test VolumeLayout(; background = picture, window_center = (427, 322)).view.WindowBounds == (100, 100, 654, 444)
     @test VolumeLayout(; background = picture, window_size = (300, 200)).view.WindowBounds == (490, 289, 300, 222)
@@ -183,16 +183,16 @@ end
     # Without the link, with a background picture and an extra icon
     root = mktempdir()
     mkdir(joinpath(root, "MyApp.app"))
-    picture = joinpath(mktempdir(), "bg.png")
-    cp(joinpath(pkgdir(DmgPack), "assets/background.png"), picture)
+    picture = joinpath(mktempdir(), "bg.svg")
+    cp(joinpath(pkgdir(DmgPack), "assets/background.svg"), picture)
     layout = VolumeLayout(; background = picture, applications_position = nothing, icons = ["README.txt" => (300, 280)])
     stage(layout, root)
 
     @test !ispath(joinpath(root, "Applications")) && !islink(joinpath(root, "Applications"))
-    # A PNG is converted to TIFF: one representation, since the picture is 1× (72 dpi)
-    @test !ispath(joinpath(root, ".background", "bg.png"))
-    (converted,) = DmgPack.IconTools.TIFF.images(joinpath(root, ".background", "bg.tiff"))
-    @test (converted.width, converted.height, converted.xdpi) == (654, 422, 72.0)
+    # An SVG is converted to TIFF, rendered at 1× and 2×
+    @test !ispath(joinpath(root, ".background", "bg.svg"))
+    converted = DmgPack.IconTools.TIFF.images(joinpath(root, ".background", "bg.tiff"))
+    @test [(c.width, c.height, c.xdpi) for c in converted] == [(654, 422, 72.0), (1308, 844, 144.0)]
     d = read_dsstore(joinpath(root, ".DS_Store"))
     @test !haskey(d, "Applications")
     @test d["README.txt"][:Iloc] == (300, 280)

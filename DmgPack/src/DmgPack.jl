@@ -304,7 +304,7 @@ function VolumeLayout(; background = nothing,
                       window_center = DEFAULT_WINDOW_CENTER, app_position = (161, 150),
                       applications_position = (432, 150), icons = [], icon = nothing, view_options...)
 
-    if isnohting(view)
+    if isnothing(view)
         view = view_config(; window_size, window_center, view_options...)
     end
 

@@ -28,10 +28,10 @@ example = match(r"```julia\n(.*?)```"s, read(README, String))[1]
 
 dir = mktempdir()
 cp(joinpath(pkgdir(DmgPack.IconTools), "assets/icon.svg"), joinpath(dir, "icon.svg"))
-cp(joinpath(pkgdir(DmgPack), "assets/background.png"), joinpath(dir, "background.png"))
+cp(joinpath(pkgdir(DmgPack), "assets/background.svg"), joinpath(dir, "background.svg"))
 
 sandbox = Module(:ReadmeExample)
-Core.eval(sandbox, :(const info_plist = $INFO_PLIST))
+@eval sandbox const info_plist = $INFO_PLIST
 result = cd(dir) do
     include_string(sandbox, example, README)
 end

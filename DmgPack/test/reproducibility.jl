@@ -9,7 +9,7 @@ using SHA
 using Test
 
 const ICON = joinpath(pkgdir(DmgPack.IconTools), "assets/icon.png")
-const BACKGROUND = joinpath(pkgdir(DmgPack), "assets/background.png")
+const BACKGROUND = joinpath(pkgdir(DmgPack), "assets/background.svg")
 const UUID = UInt64(0x0123456789abcdef)
 const TIMESTAMP = DateTime(2024, 1, 1)
 const FIXED = HFSPlusBackend(; uuid = UUID, timestamp = TIMESTAMP)
@@ -18,7 +18,7 @@ const FIXED = HFSPlusBackend(; uuid = UUID, timestamp = TIMESTAMP)
 # elements only, and its values change between Julia versions. The image depends on the versions of
 # the tools (the launcher stub, icon conversion, compression); update this when one of those changes
 # on purpose. It does not depend on the umask or on the system, as HFSPlusBackend normalizes modes.
-const IMAGE_SHA256 = "a085397b1ac390eddcc3a2be715c5e13ef083b61c39b56dc81e190e4d0c060d3"
+const IMAGE_SHA256 = "13da4498d0d2cff2de8793d7e358432a61157b11d4e9e18583d93f6dfbb138b3"
 
 const INFO_PLIST = """
 <?xml version="1.0" encoding="UTF-8"?>
