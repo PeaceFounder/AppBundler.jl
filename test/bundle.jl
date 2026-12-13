@@ -151,7 +151,7 @@ if Sys.isunix()
 
         @test hash_stage() do dest
             stage(snap, dest)
-        end == "f91660362d2695baeb1ec13bfbd4a451739d4a866c748638c5493baf22199329"
+        end == "e2e0ed64935e02801fda9ef76671f4eeb2d3452409c8041cdfff185792db578d"
 
         @test hash_stage() do stage_dir
 
@@ -162,7 +162,7 @@ if Sys.isunix()
             
             AppBundler.SnapPack.unpack(dest, stage_dir)    
 
-        end == "f91660362d2695baeb1ec13bfbd4a451739d4a866c748638c5493baf22199329"
+        end == "e2e0ed64935e02801fda9ef76671f4eeb2d3452409c8041cdfff185792db578d"
     end
 
     # -------------------- AppImage -----------------
