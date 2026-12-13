@@ -393,6 +393,8 @@ function stage(layout::VolumeLayout, root::String; bundle_name = find_bundle(roo
 
     if !isnothing(layout.applications_position)
         link = joinpath(root, "Applications")
+        Sys.iswindows() && error("the Applications link, a symbolic link to /Applications, cannot be made on Windows; " *
+                                 "stage the volume on macOS or Linux, or leave the link out with `applications_position = nothing`")
         ispath(link) || islink(link) || symlink("/Applications", link; dir_target = true)
     end
 

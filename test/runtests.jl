@@ -1,5 +1,11 @@
 using SafeTestsets
 
+# Knobs is part of AppBundler until it is registered; its own tests run against AppBundler.Knobs
+@time @safetestset "Knobs" begin
+    import AppBundler: Knobs
+    include("../Knobs/test/runtests.jl")
+end
+
 @time @safetestset "Build arguments" begin
     include("buildargs.jl")
 end

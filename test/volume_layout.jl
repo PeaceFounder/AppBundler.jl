@@ -79,59 +79,66 @@ end
     @test_throws r"meta/dmg/volume.icns" volume_layout(Dict("volume_icon" => true))
 end
 
-@testset "Volume icon" begin
-    hfsplus = DmgPack.HFSPlusBackend()
+# Staging a volume makes the Applications link, a symbolic link to the POSIX path /Applications,
+# which Windows cannot create; DMG staging and bundling are tested on macOS and Linux only, as in
+# bundle.jl
+if Sys.isunix()
 
-    # By default the application's icon, staged with the hfsplus backend
-    root = staged_volume(DMG(GTKAPP; arch = :x86_64, backend = hfsplus))
-    @test read(joinpath(root, ".VolumeIcon.icns")) == read(joinpath(root, "GtkApp.app/Contents/Resources/icon.icns"))
+    @testset "Volume icon" begin
+        hfsplus = DmgPack.HFSPlusBackend()
 
-    # Not with xorriso, which cannot mark it for Finder, nor when the preference is off
-    @test !ispath(joinpath(staged_volume(DMG(GTKAPP; arch = :x86_64, backend = DmgPack.XorrisoBackend(; hfsplus = true))), ".VolumeIcon.icns"))
-    dmg = DMG(GTKAPP; arch = :x86_64, backend = hfsplus,
-              preferences = AppBundler.project_preferences(GTKAPP; defines = ["dmg.volume_icon" => false]))
-    @test isnothing(dmg.volume_icon)
-    @test !ispath(joinpath(staged_volume(dmg), ".VolumeIcon.icns"))
+        # By default the application's icon, staged with the hfsplus backend
+        root = staged_volume(DMG(GTKAPP; arch = :x86_64, backend = hfsplus))
+        @test read(joinpath(root, ".VolumeIcon.icns")) == read(joinpath(root, "GtkApp.app/Contents/Resources/icon.icns"))
 
-    # The project's own meta/dmg/volume.icns
-    dir = project_with("meta/dmg/volume.icns" => "own volume icon")
-    dmg = DMG(dir; arch = :x86_64, backend = hfsplus)
-    @test dmg.volume_icon == joinpath(dir, "meta/dmg/volume.icns")
-    @test read(joinpath(staged_volume(dmg), ".VolumeIcon.icns"), String) == "own volume icon"
+        # Not with xorriso, which cannot mark it for Finder, nor when the preference is off
+        @test !ispath(joinpath(staged_volume(DMG(GTKAPP; arch = :x86_64, backend = DmgPack.XorrisoBackend(; hfsplus = true))), ".VolumeIcon.icns"))
+        dmg = DMG(GTKAPP; arch = :x86_64, backend = hfsplus,
+                  preferences = AppBundler.project_preferences(GTKAPP; defines = ["dmg.volume_icon" => false]))
+        @test isnothing(dmg.volume_icon)
+        @test !ispath(joinpath(staged_volume(dmg), ".VolumeIcon.icns"))
 
-    # The project's own meta/dmg/icon.icns, for both
-    dir = project_with("meta/dmg/icon.icns" => "own app icon")
-    root = staged_volume(DMG(dir; arch = :x86_64, backend = hfsplus))
-    @test read(joinpath(root, ".VolumeIcon.icns"), String) == "own app icon"
-end
+        # The project's own meta/dmg/volume.icns
+        dir = project_with("meta/dmg/volume.icns" => "own volume icon")
+        dmg = DMG(dir; arch = :x86_64, backend = hfsplus)
+        @test dmg.volume_icon == joinpath(dir, "meta/dmg/volume.icns")
+        @test read(joinpath(staged_volume(dmg), ".VolumeIcon.icns"), String) == "own volume icon"
 
-@testset "Background picture" begin
-    @test isnothing(DMG(GTKAPP; arch = :x86_64).background)
-    @test !ispath(joinpath(staged_volume(DMG(GTKAPP; arch = :x86_64)), ".background"))
+        # The project's own meta/dmg/icon.icns, for both
+        dir = project_with("meta/dmg/icon.icns" => "own app icon")
+        root = staged_volume(DMG(dir; arch = :x86_64, backend = hfsplus))
+        @test read(joinpath(root, ".VolumeIcon.icns"), String) == "own app icon"
+    end
 
-    tiff = AppBundler.IconTools.totiff(joinpath(pkgdir(DmgPack), "assets/background.svg"))
-    dir = project_with("meta/dmg/background.tiff" => tiff)
-    dmg = DMG(dir; arch = :x86_64, app_display_name = "Gtk Demo")
-    @test dmg.background == joinpath(dir, "meta/dmg/background.tiff")
+    @testset "Background picture" begin
+        @test isnothing(DMG(GTKAPP; arch = :x86_64).background)
+        @test !ispath(joinpath(staged_volume(DMG(GTKAPP; arch = :x86_64)), ".background"))
 
-    root = staged_volume(dmg)
-    @test read(joinpath(root, ".background/background.tiff")) == tiff
-    layout = read(joinpath(root, ".DS_Store"), DSStoreLayout)
-    @test target_path(layout.backgroundImageAlias) == "/Volumes/Gtk Demo Installer/.background/background.tiff"
-    @test layout.view.WindowBounds == (200, 120, 654, 444)
+        tiff = AppBundler.IconTools.totiff(joinpath(pkgdir(DmgPack), "assets/background.svg"))
+        dir = project_with("meta/dmg/background.tiff" => tiff)
+        dmg = DMG(dir; arch = :x86_64, app_display_name = "Gtk Demo")
+        @test dmg.background == joinpath(dir, "meta/dmg/background.tiff")
 
-    # An SVG background is converted when the volume is staged
-    dir = project_with("meta/dmg/background.svg" => PICTURE)
-    dmg = DMG(dir; arch = :x86_64)
-    @test dmg.background == joinpath(dir, "meta/dmg/background.svg")
-    root = staged_volume(dmg)
-    @test AppBundler.IconTools.pointsize(joinpath(root, ".background/background.tiff")) == (654, 422)
+        root = staged_volume(dmg)
+        @test read(joinpath(root, ".background/background.tiff")) == tiff
+        layout = read(joinpath(root, ".DS_Store"), DSStoreLayout)
+        @test target_path(layout.backgroundImageAlias) == "/Volumes/Gtk Demo Installer/.background/background.tiff"
+        @test layout.view.WindowBounds == (200, 120, 654, 444)
 
-    # With a ready-made DS_Store the picture and the link are staged and the file is copied as is
-    finder = joinpath(pkgdir(DmgPack), "test/dsstoreparser/fixtures/claude-dmg.DS_Store")
-    dir = project_with("meta/dmg/background.svg" => PICTURE, "meta/dmg/DS_Store" => read(finder))
-    root = staged_volume(DMG(dir; arch = :x86_64))
-    @test read(joinpath(root, ".DS_Store")) == read(finder)
-    @test isfile(joinpath(root, ".background/background.tiff"))
-    @test islink(joinpath(root, "Applications"))
+        # An SVG background is converted when the volume is staged
+        dir = project_with("meta/dmg/background.svg" => PICTURE)
+        dmg = DMG(dir; arch = :x86_64)
+        @test dmg.background == joinpath(dir, "meta/dmg/background.svg")
+        root = staged_volume(dmg)
+        @test AppBundler.IconTools.pointsize(joinpath(root, ".background/background.tiff")) == (654, 422)
+
+        # With a ready-made DS_Store the picture and the link are staged and the file is copied as is
+        finder = joinpath(pkgdir(DmgPack), "test/dsstoreparser/fixtures/claude-dmg.DS_Store")
+        dir = project_with("meta/dmg/background.svg" => PICTURE, "meta/dmg/DS_Store" => read(finder))
+        root = staged_volume(DMG(dir; arch = :x86_64))
+        @test read(joinpath(root, ".DS_Store")) == read(finder)
+        @test isfile(joinpath(root, ".background/background.tiff"))
+        @test islink(joinpath(root, "Applications"))
+    end
+
 end

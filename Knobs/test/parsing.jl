@@ -4,8 +4,8 @@
 #   Knobs.parse_options      argv -> ([option => value], defines).  No schema.
 #   Knobs.coerce             defines -> ordered key => typed value pairs.  Schema-driven.
 
-using Knobs
-using Knobs: normalize_args
+using .Knobs
+using .Knobs: normalize_args
 using Test
 
 """A flat schema for testing the parser on its own."""

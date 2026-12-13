@@ -3,7 +3,9 @@ module AppBundler
 using Scratch
 import Pkg.BinaryPlatforms: Linux, MacOS, Windows
 import Pkg
-import Knobs
+# Knobs is kept as a package in Knobs/ but not registered yet, so its source is included here
+# and it is AppBundler.Knobs
+include(joinpath(dirname(@__DIR__), "Knobs", "src", "Knobs.jl"))
 
 DOWNLOAD_CACHE = ""
 

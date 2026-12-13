@@ -1,7 +1,7 @@
 # Layers, rules and resolution: everything after the command line is split.
 
-using Knobs
-using Knobs: Rule
+using .Knobs
+using .Knobs: Rule
 using Test
 
 """The message `f` fails with, or `""` if it succeeds."""
