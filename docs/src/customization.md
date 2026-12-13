@@ -163,7 +163,7 @@ AppBundler is designed for surgical customization through native file overrides.
 |--------|-----------|-------|
 | DMG | `meta/dmg/` | `Entitlements.plist`, `Info.plist`, `DS_Store.toml`, `background.tiff` (or `background.svg`, `background.png`), `volume.icns`, `juliac_main.sh`, `juliaimg_main.sh` |
 | MSIX | `meta/msix/` | `AppxManifest.xml`, `MSIXAppInstallerData.xml`, `resources.pri` |
-| Snap | `meta/snap/` | `snap.yaml`, `main.desktop`, `juliaimg_main.sh`, `juliaimg_configure.sh` |
+| Snap | `meta/snap/` | `snap.yaml`, `main.desktop`, `juliaimg_main.sh`, `configure.sh` (or `juliaimg_configure.sh`, `juliac_configure.sh`) |
 | All | `meta/` | `icon.png`, `icon.icns`, `startup.jl` (juliaimg only) |
 
 ### Icons
@@ -192,7 +192,7 @@ Some files are not installed directly into the bundle but are used as inputs dur
 
 ### Bundler-Specific Files
 
-Some files only apply to a specific bundler, indicated by a `juliac_` or `juliaimg_` prefix. For instance, `meta/snap/juliaimg_configure.sh` is picked up only when using `juliaimg`. The equivalent for `juliac` is `meta/snap/juliac_configure.sh` which does not exist hence is ignored at stagging. `meta/startup.jl` is specific to `juliaimg` bundles — it is placed in `etc/julia/` inside the bundle and is responsible for calling `AppEnv.init()` implicitly.
+Some files only apply to a specific bundler, indicated by a `juliac_` or `juliaimg_` prefix. For instance, `meta/snap/juliaimg_configure.sh` is picked up only when using `juliaimg`, and `meta/snap/juliac_configure.sh` only when using `juliac`. A Snap configure hook has no built-in default: without one, no hook is installed and `snap.yaml` declares none. `examples/modjulia/meta/snap/configure.sh` is a hook that precompiles a `juliaimg` application on the target when the snap is installed. `meta/startup.jl` is specific to `juliaimg` bundles — it is placed in `etc/julia/` inside the bundle and is responsible for calling `AppEnv.init()` implicitly.
 
 ### Sandboxing and Capabilities
 

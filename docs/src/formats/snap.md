@@ -30,7 +30,7 @@ Before compressing, AppBundler assembles `StagingDir/` with the following layout
 | `bin/MyApp` | Application launcher |
 | `meta/icon.png` | Application icon |
 | `meta/gui/MyApp.desktop` | Desktop integration |
-| `meta/hooks/configure` | Configuration hook |
+| `meta/hooks/configure` | Configuration hook, when the project provides `meta/snap/configure.sh` |
 
 Sandboxing and permissions are configured through the confinement level and the interfaces (plugs) declared in `meta/snap.yaml`.
 

@@ -138,6 +138,17 @@ if Sys.isunix()
 
         snap = Snap(APP_DIR; predicate, configure_hook = nothing, windowed = true)
 
+        # snap.yaml declares the configure hook only when there is one: snapd fails to install a
+        # snap whose declared hook is missing
+        staged_yaml(snap) = mktempdir() do dir
+            stage(snap, dir)
+            read(joinpath(dir, "meta/snap.yaml"), String)
+        end
+        @test !occursin("hooks:", staged_yaml(snap))
+        hook = joinpath(mktempdir(), "configure.sh")
+        write(hook, "#!/bin/sh\n")
+        @test occursin("hooks:", staged_yaml(Snap(APP_DIR; predicate, configure_hook = hook, windowed = true)))
+
         @test hash_stage() do dest
             stage(snap, dest)
         end == "f91660362d2695baeb1ec13bfbd4a451739d4a866c748638c5493baf22199329"

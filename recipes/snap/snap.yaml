@@ -19,7 +19,7 @@ apps:
       - x11
       - network
 
-{{#JULIAIMG}}
+{{#CONFIGURE_HOOK}}
 
 hooks:
   configure:
@@ -28,4 +28,4 @@ hooks:
       - opengl
       - wayland
 
-{{/JULIAIMG}}
+{{/CONFIGURE_HOOK}}

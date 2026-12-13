@@ -153,7 +153,7 @@ function bundle(product::JuliaCBundle, msix::MSIX, destination::String; signer =
         bundle_identifier = msix.appinfo.bundle_identifier
         stage(product, app_stage; runtime_mode = "SANDBOX", app_name, bundle_identifier)        
 
-        if msix.windowed
+        if msix.appinfo.windowed
             WinSubsystem.change_subsystem_inplace(joinpath(app_stage, "bin", "$app_name.exe"); subsystem_flag = WinSubsystem.SUBSYSTEM_WINDOWS_GUI)
         end
     end

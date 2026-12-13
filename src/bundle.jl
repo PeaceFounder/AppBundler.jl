@@ -366,7 +366,8 @@ project's preferences when `project` is omitted.
 
 Remaining keywords (`arch`, `windowed`, `app_name`, …) are forwarded to [`AppInfo`](@ref).
 
-Templates are rendered with the [`AppInfo`](@ref) parameters plus `COMMAND`, the POSIX-escaped command.
+Templates are rendered with the [`AppInfo`](@ref) parameters plus `COMMAND`, the POSIX-escaped command,
+and `CONFIGURE_HOOK`, `true` when there is a `configure_hook`; `snap.yaml` declares the hook only then.
 
 # Examples
 ```julia
@@ -409,6 +410,9 @@ function parameters(snap::Snap)
 
     _parameters = parameters(snap.appinfo)
     _parameters["COMMAND"] = Base.shell_escape_posixly(snap.command)
+    # snap.yaml declares the configure hook only when there is one, as snapd fails to install a
+    # snap whose declared hook is missing
+    _parameters["CONFIGURE_HOOK"] = !isnothing(snap.configure_hook)
 
     return _parameters
 end
