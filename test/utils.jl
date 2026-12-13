@@ -1,4 +1,4 @@
-using rcodesign_jll: rcodesign
+using rcodesign_jll
 
 function hash_stage(f)
     stage = mktempdir()
@@ -39,33 +39,6 @@ function hash_directory(dir_path)
     
     return bytes2hex(SHA.digest!(ctx))
 end
-
-function mount_dmg(target_path)
-
-    mount_result = read(`hdiutil attach $target_path -nobrowse -readonly -noverify`, String)
-
-    mount_lines = split(mount_result, '\n')
-    for line in mount_lines
-        (devpoint, spec, mount_point) = split(line, '\t')
-        if !isempty(mount_point)
-            return mount_point
-        end
-    end
-
-    error("No mount point for $target_path")
-end
-
-unmount_dmg(mount_point) = run(`hdiutil detach $mount_point`)
-
-function with_mounted_dmg(f, dmg_path)
-    mount_point = mount_dmg(dmg_path)
-    try
-        f(mount_point)
-    finally
-        unmount_dmg(mount_point)
-    end
-end
-
 
 """
     replace_file_with_hash(filepath::String)
