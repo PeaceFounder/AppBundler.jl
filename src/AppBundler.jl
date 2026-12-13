@@ -25,7 +25,6 @@ function stage end
 
 include("Snap/SnapPack.jl")
 
-include("AppImage/AppImageRuntime.jl")
 include("AppImage/AppImagePack.jl")
 
 # JuliaC needs assets and pkgorigins_index which is shared between JuliaImg and JuliaC

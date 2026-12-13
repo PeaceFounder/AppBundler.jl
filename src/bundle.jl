@@ -906,7 +906,8 @@ function bundle(setup::Function, appimage::AppImage, destination::String; compre
 
     if compress
         @info "Packaging AppDir into AppImage..."
-        AppImagePack.pack(appdir, destination; compression = appimage.compression)
+        runtime = AppImagePack.get_runtime(appimage.appinfo.arch)
+        AppImagePack.pack(appdir, destination; compression = appimage.compression, runtime)
     end
 
     return

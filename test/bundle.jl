@@ -149,6 +149,13 @@ if Sys.isunix()
 
     # -------------------- AppImage -----------------
 
+    # The runtimes deps/build.jl fetches: an ELF executable with the AppImage magic for each architecture
+    @testset "AppImage runtime $arch" for arch in AppBundler.AppImagePack.RUNTIME_ARCHS
+        header = open(io -> read(io, 11), AppBundler.AppImagePack.get_runtime(arch))
+        @test header[1:4] == b"\x7fELF"
+        @test header[9:11] == b"AI\x02"
+    end
+
     appimage = AppImage(APP_DIR; windowed = false, arch = Sys.ARCH)
 
     @test hash_stage() do stage_dir
@@ -158,6 +165,10 @@ if Sys.isunix()
         bundle(appimage, dest) do app_stage
             @info "The AppImage app stage is $app_stage"
         end
+
+        # The image starts with the runtime for the application's architecture
+        runtime = read(AppBundler.AppImagePack.get_runtime(appimage.appinfo.arch))
+        @test read(dest, length(runtime)) == runtime
 
         AppBundler.AppImagePack.unpack(dest, stage_dir)    
 
