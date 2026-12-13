@@ -66,13 +66,20 @@ predicate = "juliaimg"
         dest = joinpath(mktempdir(), "gtkapp.msix")
         bundle(msix, dest; signer) do app_stage
             @info "The MSIX app stage is $app_stage"
-            touch(joinpath(app_stage, "MRF_signal_Δθ_23_NTRs_500.mrd"))
+            touch(joinpath(app_stage, "MRF_signal_Δθ_23_NTRs_500.mrd"))   # left out: msix.skip_unicode_paths
+            write(joinpath(app_stage, "installed.xml"), "<installed/>")
         end
 
         verify_msix_signature(dest)
 
         #MSIXPack.repack(dest, tempname()) # useful for debugging MSIX configuration issues
         MsixPack.unpack(dest, stage_dir)
+
+        # What the setup step installs ends up in the package. The marker has an extension the
+        # package already has, so [Content_Types].xml is unchanged, and is removed before hashing
+        @test read(joinpath(stage_dir, "installed.xml"), String) == "<installed/>"
+        rm(joinpath(stage_dir, "installed.xml"))
+        @test !ispath(joinpath(stage_dir, "MRF_signal_Δθ_23_NTRs_500.mrd"))
 
 
         rm(joinpath(stage_dir, "AppxSignature.p7x")) # Signatures are always nondeterministic

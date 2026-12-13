@@ -318,7 +318,7 @@ function bundle(setup::Function, msix::MSIX, destination::String; compress = tru
     @info "Initializing MSIX staging layout..."
     stage(msix, app_stage; parameters)
     @info "Installing app into staging area..."
-    #setup(app_stage)
+    setup(app_stage)
 
     (; path_length_threshold, skip_long_paths, skip_symlinks, skip_unicode_paths) = msix
     MsixPack.Utils.ensure_windows_compatability(app_stage; path_length_threshold, skip_long_paths, skip_symlinks, skip_unicode_paths)

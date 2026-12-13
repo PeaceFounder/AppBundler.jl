@@ -31,7 +31,23 @@ IconTools = {path = "IconTools"}
 MsixPack = {path = "MsixPack"}
 
 [compat]
+AppEnv = "0.2.1"
+Artifacts = "1"
+CodecZlib = "0.7"
+DmgPack = "0.2.1"
+Downloads = "1"
+IconTools = "0.2"
+Libdl = "1"
+LibGit2 = "1"
+MsixPack = "0.1"
 Mustache = "=1.0.21"
+Pkg = "1"
+Printf = "1"
+Scratch = "1"
+squashfs_tools_jll = "4.7"
+Tar = "1"
+TOML = "1"
+UUIDs = "1"
 julia = "1.10"
 
 [apps.appbundler]

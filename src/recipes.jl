@@ -3,6 +3,7 @@ using Pkg.BinaryPlatforms: Linux, Windows, MacOS
 using .JuliaImg: JuliaImgBundle
 using .JuliaC: JuliaCBundle 
 import AppEnv
+import MsixPack.Utils: WinSubsystem
 
 
 """
