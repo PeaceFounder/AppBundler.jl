@@ -1,14 +1,14 @@
-# Prototype: targets declared as a nested tree that mirrors the project layout.
+# The files a build uses, declared as a nested tree (TARGETS) that mirrors the project layout.
+# Each target is the project's own file, or generated from another target, or a built-in default:
 #
-#     resolve(project, "meta/dmg/Info.plist")  → "/…/meta/dmg/Info.plist"        (String)
-#     resolve(project, "meta/dmg/icon.icns")   → "/…/meta/dmg/icon.icns"         (own file, String)
-#                                              → IconSource("/…/meta/icon.svg")  (generated from icon)
-#     resolve(project, "meta/dmg/DS_Store")    → DSStoreTOML("/…/DS_Store.toml") (generated from TOML)
+#     resolve(project, "meta/dmg/Info.plist")       → "/…/meta/dmg/Info.plist"         (String)
+#     resolve(project, "meta/dmg/icon.icns")        → "/…/meta/dmg/icon.icns"          (own file, String)
+#                                                   → IconSource("/…/meta/icon.svg")   (generated from icon)
+#     resolve(project, "meta/dmg/DS_Store")         → DSStoreTOML("/…/DS_Store.toml")  (generated from TOML)
+#     resolve(project, "meta/dmg/background.tiff")  → "/…/meta/dmg/background.svg"    (converted when staged)
 #
 # `resolve` returns `rule.format(path)` for the rule that matched, so a plain file is
-# just a path. `locate` returns the same value plus where it came from, for status/inline.
-#
-# Untested sketch.
+# just a path. `locate` returns the same value plus where it came from, for status and inline.
 
 import Mustache, TOML
 import IconTools, MsixPack, DmgPack
@@ -232,26 +232,12 @@ resolve(::Nothing, target::AbstractString; predicate = nothing) = resolve(target
 render(path::AbstractString, parameters) = Mustache.render(Mustache.load(path), parameters)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Use 1: DMG fields are plain paths unless they need conversion
+# Use 1: configuration fields are plain paths unless they need conversion
 # ─────────────────────────────────────────────────────────────────────────────
 #
-# struct DMG
-#     icon::Union{String, IconSource}            # own .icns, or generated from icon.png/svg
-#     info_plist::String                         # template
-#     entitlements::String                       # template
-#     dsstore::Union{String, DSStoreTOML}        # own DS_Store, or rendered from TOML
-#     main_launcher::Union{String, Nothing}      # template
-#     ...
-# end
-#
-# DMG(project;
-#     icon          = require(project, "meta/dmg/icon.icns"),
-#     info_plist    = require(project, "meta/dmg/Info.plist"),
-#     entitlements  = require(project, "meta/dmg/Entitlements.plist"),
-#     dsstore       = require(project, "meta/dmg/DS_Store"),
-#     main_launcher = resolve(project, "meta/dmg/main.sh"), ...)
-#
-# A user override is now just a path:  DMG(project; info_plist = "my/Info.plist")
+# The format constructors (MSIX, DMG, Snap, AppImage) default each file field to
+# `resolve(project, target)`, so a field is a path, or an IconSource or DSStoreTOML when
+# the file is generated; a user override is just a path: DMG(project; info_config = "my/Info.plist")
 
 dmg_icon(icon::String)     = icon                               # copied as .icns
 dmg_icon(icon::IconSource) = DmgPack.IconSource(icon.path)
@@ -358,19 +344,23 @@ end
 
 """
     inline(project_dir, target; force = false, render = false, defines = [], verbose = false,
-           destination = joinpath(project_dir, target)) -> destination
+           destination = joinpath(project_dir, target))
 
 Write `target` into the project so it can be customised, taking what the build
 would otherwise use:
 
 - a file of the target's own (its default) is copied; with `render = true` a
   template is rendered with the project's template parameters instead;
-- a target generated from another one (icons, `DS_Store`) or from nothing
-  (certificates) is produced with its generator.
+- a target generated from another one (icons, `DS_Store`, `background.tiff`) or
+  from nothing (certificates) is produced with its generator.
 
 `defines` override `LocalPreferences.toml` entries for rendering and generation.
 For `"LocalPreferences.toml"` itself, `defines` are written into the file.
 Errors if `destination` exists, unless `force = true`.
+
+Returns `destination` for `"LocalPreferences.toml"`, what the generator returns for
+a generated target (for a certificate, the signer with its password), and `nothing`
+otherwise.
 """
 function inline(project_dir, target; force = false, render = false, defines = Pair[], verbose = false,
                 destination = joinpath(project_dir, target))

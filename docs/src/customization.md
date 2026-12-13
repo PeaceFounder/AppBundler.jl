@@ -161,7 +161,7 @@ AppBundler is designed for surgical customization through native file overrides.
 
 | Format | Directory | Files |
 |--------|-----------|-------|
-| DMG | `meta/dmg/` | `Entitlements.plist`, `Info.plist`, `DS_Store.toml`, `background.tiff`, `volume.icns`, `juliac_main.sh`, `juliaimg_main.sh` |
+| DMG | `meta/dmg/` | `Entitlements.plist`, `Info.plist`, `DS_Store.toml`, `background.tiff` (or `background.svg`, `background.png`), `volume.icns`, `juliac_main.sh`, `juliaimg_main.sh` |
 | MSIX | `meta/msix/` | `AppxManifest.xml`, `MSIXAppInstallerData.xml`, `resources.pri` |
 | Snap | `meta/snap/` | `snap.yaml`, `main.desktop`, `juliaimg_main.sh`, `juliaimg_configure.sh` |
 | All | `meta/` | `icon.png`, `icon.icns`, `startup.jl` (juliaimg only) |

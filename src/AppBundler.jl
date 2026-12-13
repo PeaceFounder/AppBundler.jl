@@ -19,7 +19,7 @@ Abstract specification for building and packaging applications.
 
 Concrete subtypes:
 - [`JuliaImg.JuliaImgBundle`](@ref): Julia application with full runtime
-- [`JuliaC.JuliacBundle`](@ref): Standalone executable compiled with JuliaC
+- [`JuliaC.JuliaCBundle`](@ref): Standalone executable compiled with JuliaC
 """
 abstract type BuildSpec end
 

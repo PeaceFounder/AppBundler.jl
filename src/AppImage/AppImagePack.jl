@@ -1,12 +1,13 @@
 """
-    AppImage
+    AppImagePack
 
 Pack an AppDir into a type-2 AppImage and unpack it again.
 
 The format is a prebuilt static ELF runtime with a SquashFS image concatenated
 onto it. The runtime derives the payload offset from its own ELF size, so
 packing is a compress-and-concatenate with no header fixup; unpacking has to
-recover that offset before `unsquashfs` can find the superblock.
+recover that offset before `unsquashfs` can find the superblock. The runtimes
+are fetched by `deps/build.jl`, see [`get_runtime`](@ref).
 """
 module AppImagePack
 
@@ -137,9 +138,10 @@ end
 # --------------------------------------------------------------- squashfs --
 
 """
-    compress(appdir, payload; comp="zstd") -> String
+    compress(appdir, payload; compression = :zstd) -> String
 
-Compress `appdir` into a SquashFS image at `payload`. Timestamps are pinned to
+Compress `appdir` into a SquashFS image at `payload` with `compression`, `:zstd` or
+`:gzip` (see `COMPRESSORS`). Timestamps are pinned to
 the epoch and ownership forced to root so repeated builds are bit-identical;
 `-all-root` overrides ownership only, not the exec bit or symlinks already
 staged in `appdir`.

@@ -23,7 +23,6 @@ function extract_tar_gz(archive_path::String)
     end
 end
 
-# A dublicate is in utils
 """
 Move directories from source to destination. 
 Only recurse into directories that already exist in destination.
@@ -528,12 +527,12 @@ function install_julia(platform::AbstractPlatform, julia_dir; version = julia_ve
     return nothing
 end
 
-# A dublicate is in utils
 """
-Move directories from source to destination. 
-Only recurse into directories that already exist in destination.
-"""
+    copy_app(source, destination)
 
+Copy the application project `source` into the new directory `destination`, leaving out its
+`build` and `meta` directories.
+"""
 function copy_app(source, destination)
 
     mkdir(destination)

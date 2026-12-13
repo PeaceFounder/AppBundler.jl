@@ -13,7 +13,8 @@ function preference_status(entry)
 end
 
 """
-    preferences_status(project; defines = []) -> Vector{PreferenceEntry}
+    preferences_status(project; defines = [], schema = LOCAL_PREFERENCES_SCHEMA,
+                       layers = preference_layers(project; defines)) -> Vector{PreferenceEntry}
 
 Every preference with its final value and where it came from, as `appbundler status`
 shows them: `EXPLICIT` when the project's `LocalPreferences.toml` or the command line

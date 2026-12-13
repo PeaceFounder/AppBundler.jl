@@ -212,7 +212,7 @@ function preference_layers(project; defines = Pair{String, Any}[])
 end
 
 """
-    project_preferences(project; defines = []) -> Dict{String, Any}
+    project_preferences(project; defines = [], schema = LOCAL_PREFERENCES_SCHEMA) -> Dict{String, Any}
 
 The project's resolved `[AppBundler]` preferences as a nested dictionary:
 `preferences["dmg"]["backend"]`. Throws listing every invalid or missing preference.

@@ -52,7 +52,7 @@ app_position = [161, 150]            # icon of the application
 applications_position = [432, 150]   # the Applications link; false leaves it out
 
 [".".bwsp]                           # window options
-WindowBounds = [200, 120, 600, 360]
+WindowBounds = [200, 120, 600, 360]  # x, y, width, height; with a background picture, only x, y
 
 [".".icvp]                           # icon view options
 iconSize = 180.0
@@ -63,7 +63,7 @@ All keys are optional. The file names neither the application nor the volume: th
 
 Two more files shape the installer:
 
-- `meta/dmg/background.tiff` is the picture behind the icons. It is placed at `.background/background.tiff` on the volume and tied to the volume name when the image is packed. Make it the size of the window's content area, e.g. 600 × 338 points for the default `WindowBounds` (the window height includes a 22 point title bar). A TIFF can hold a second, double-resolution image for Retina displays.
+- `meta/dmg/background.tiff` is the picture behind the icons. It is placed at `.background/background.tiff` on the volume and tied to the volume name when the image is packed. Instead of a TIFF, `meta/dmg/background.svg` or `meta/dmg/background.png` can be given; it is converted to a TIFF with a 1× and a 2× image for Retina displays (a PNG exported at 2× should be saved at 144 dpi). `appbundler inline . meta/dmg/background.tiff` writes the converted TIFF into the project. The window is sized to the picture, its content area the picture's size in points with the 22 point title bar added, and `WindowBounds` then sets only where it opens: `(x, y)` is the window's lower left corner, measured from the lower left corner of the screen. Finder has no way to centre the window on the user's screen; it only moves it back onto the display if it would be off it.
 - `meta/dmg/volume.icns` is the icon of the mounted disk, in Finder and on the desktop. Without one the application's icon is used; set `dmg.volume_icon = false` to keep the default disk icon. macOS shows a volume icon only when the volume is flagged as having one, which the `hfsplus` backend (`dmg.backend = "hfsplus"`) does and the `xorriso` backend cannot, so it is left out of `xorriso` images.
 
 A ready-made binary `meta/dmg/DS_Store` takes precedence over `DS_Store.toml` and is copied as is; it has to use the name of the bundle, `<APP_NAME>.app`, for the icon position to apply.

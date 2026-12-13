@@ -64,6 +64,13 @@ invalidates all existing pkgimage caches.
 - `asset_rpath::String = "assets"`: Destination subdirectory for assets when `asset_spec` is set
 - `startup_file::String`: Path to the `startup.jl` template. Resolved from `meta/startup.jl`
   inside `project`, falling back to `\$(pkgdir(AppBundler))/recipes/startup.jl`
+- `include_lazy_artifacts::Bool = true`: Also bundle the project's lazy artifacts
+- `stdlib_dir`: Directory, relative to the Julia root, into which packages are staged; defaults
+  to `share/julia/stdlib/v<major>.<minor>` for the project's Julia version
+- `precompiled_modules::Vector{Symbol}`: Modules whose pkgimages are compiled; the project's
+  dependencies when `precompile` is set, none otherwise
+- `parallel_precompilation::Bool`: Precompile with `Pkg.precompile` in parallel; on by default
+  when `incremental` or when `Pkg` is precompiled, except on CI
  
 # Examples
 ```julia
@@ -296,13 +303,12 @@ end
 
 
 """
-    validate_cross_compilation(product::JuliaImgBundle, platform::AbstractPlatform) -> Bool
+    validate_cross_compilation(platform::AbstractPlatform) -> Bool
 
-Validate whether cross-compilation is supported for the given platform combination.
-Throws descriptive errors for unsupported combinations.
+Validate whether compiling on the host for `platform` is supported. Throws descriptive errors
+for unsupported combinations.
 
 # Arguments
-- `product::JuliaImgBundle`: The package configuration
 - `platform::AbstractPlatform`: Target platform
 
 # Returns
@@ -346,15 +352,11 @@ end
 
 
 """
+    get_cpu_target(arch::Symbol) -> String
     get_cpu_target(platform::AbstractPlatform) -> String
 
-Get the appropriate CPU target string for the given platform architecture.
-
-# Arguments
-- `platform::AbstractPlatform`: Target platform
-
-# Returns
-- `String`: CPU target specification for Julia compilation
+The `JULIA_CPU_TARGET` for the CPU architecture `arch`, or that of `platform`, with generic code
+plus clones for common micro-architectures; `"generic"` for an unknown one.
 """
 function get_cpu_target(arch)
     arch === :i686        ?  "pentium4;sandybridge,-xsaveopt,clone_all"                        :

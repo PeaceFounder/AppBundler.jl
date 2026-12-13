@@ -6,7 +6,8 @@ import AppEnv
 
 
 """
-    bundle(product, packaging, destination; force=false, [password=""])
+    bundle(product, packaging, destination; force = false, signer = nothing, verbose = false,
+           parameters = parameters(packaging))
 
 Bundle a Julia application `product` into a platform-specific package at `destination`
 by calling [`bundle(setup, config, destination)`](@ref) with `product` staged as the
@@ -18,11 +19,15 @@ setup step.
   - `DMG` — macOS disk image (`.dmg`). Must be built on macOS.
   - `Snap` — Linux Snap package. Must be built on Linux.
   - `MSIX` — Windows app package (`.msix`). Must be built on Windows.
+  - `AppImage` — Linux AppImage. Must be built on Linux.
 - `destination`: Output path for the produced package file.
 
 # Keyword Arguments
-- `force=false`: Overwrite an existing package at `destination` if `true`.
-- `password=""`: Code-signing certificate password. Applicable to `DMG` and `MSIX` targets only.
+- `force = false`: Overwrite an existing package at `destination` if `true`.
+- `signer = nothing`: Code-signing identity, a `DmgPack.PfxSigner` or `MsixPack.PfxSigner`.
+  Applicable to `DMG` and `MSIX` targets only; the package is left unsigned when `nothing`.
+- `verbose = false`: Verbose output while packing.
+- `parameters = parameters(packaging)`: Mustache template parameters.
 
 A warning is emitted when the host OS does not match the target platform, as
 cross-platform packaging is not supported.
@@ -156,14 +161,15 @@ function bundle(product::JuliaCBundle, msix::MSIX, destination::String; signer =
 end
 
 """
-    bundle(product::JuliaImgBundle, appimage::AppImage, destination::String; force = false)
+    bundle(product::JuliaImgBundle, appimage::AppImage, destination::String; force = false,
+           parameters = parameters(appimage))
 
 Stage a Julia application into a mountable AppImage.
 
 The distribution is placed at the AppDir root — `bin/`, `lib/`, `share/`, `etc/` — exactly as the
-Snap target stages it, and `AppRun` execs `bin/julia` from the mount point. Because the mounted
-filesystem is read-only and vanishes when the application exits, the depot is redirected to a
-per-user directory; see the `depot` field of [`AppImage`](@ref).
+Snap target stages it, and `AppRun` runs the `appimage.command` from the mount point. Because the
+mounted filesystem is read-only and vanishes when the application exits, the application is staged
+with AppEnv's `SANDBOX` runtime mode, which keeps the writable depot in a per-user directory.
 """
 function bundle(product::JuliaImgBundle, appimage::AppImage, destination::String; force = false, verbose = false, parameters = parameters(appimage))
 
@@ -186,7 +192,8 @@ function bundle(product::JuliaImgBundle, appimage::AppImage, destination::String
 end
 
 """
-    bundle(product::JuliaCBundle, appimage::AppImage, destination::String; force = false)
+    bundle(product::JuliaCBundle, appimage::AppImage, destination::String; force = false,
+           parameters = parameters(appimage))
 
 Package a juliac-compiled executable as a mountable AppImage.
 """

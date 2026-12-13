@@ -19,7 +19,7 @@ forward their remaining keyword arguments here.
 - `app_name`: defaults to `app_name` preference, or `"MyApp"`
 - `app_exe`: defaults to `app_exe` preference, or `lowercase(app_name)`
 - `app_display_name`: defaults to `app_display_name` preference, or `app_name`
-- `app_version`: defaults to `app_version` preference, or `"0.0.1"`
+- `app_version`: defaults to `version` preference, or `"0.0.1"`
 - `build_number`: defaults to `build_number` preference, or `0`
 - `app_summary`, `app_description`: Short and long application descriptions
 - `bundle_identifier`: defaults to `bundle_identifier` preference, or `"org.appbundler.<app_exe>"`
@@ -153,7 +153,7 @@ removed first.
 - `force = false`: Remove an existing `destination` instead of throwing an error
 - `parameters = parameters(config)`: Mustache template parameters
 - `signer = nothing`: MSIX and DMG only. Code signing identity; the bundle is left unsigned when `nothing`
-- `verbose = false`: MSIX, DMG and Snap only. Verbose output while packing the DMG
+- `verbose = false`: MSIX, DMG and Snap only. Verbose output while packing
 
 ## Format-specific behavior
 
@@ -489,7 +489,7 @@ project's preferences when `project` is omitted.
 - `backend = dmg_backend(preferences)`: Disk image backend used to build the `.dmg`. Either `DmgPack.XorrisoBackend` (`dmg.backend = "xorriso"`, with the `dmg.xorriso.hfsplus` setting) or `DmgPack.HFSPlusBackend` (`dmg.backend = "hfsplus"`, with `dmg.hfsplus.free_space` controlling spare space in the image)
 - `compression`: Compression algorithm for the disk image (`:lzma`, `:bzip2`, `:zlib`, or `:lzfse`); defaults to `dmg.compression` preference
 - `volume_icon`: Icon of the mounted disk image, as a path to an `.icns` file or an [`IconSource`](@ref), or `nothing`; resolved from `meta/dmg/volume.icns`, which defaults to the application icon, when the `dmg.volume_icon` preference is `true`. Shown only for images built with the `hfsplus` backend
-- `background`: Path of the picture shown in the installer window, or `nothing`; resolved from `meta/dmg/background.tiff`, or else `meta/dmg/background.svg` or `meta/dmg/background.png`, which are converted to a TIFF file when the volume is staged. The window takes the size of the picture unless `DS_Store.toml` sets `WindowBounds`
+- `background`: Path of the picture shown in the installer window, or `nothing`; resolved from `meta/dmg/background.tiff`, or else `meta/dmg/background.svg` or `meta/dmg/background.png`, which are converted to a TIFF file when the volume is staged. The window is sized to the picture; a `WindowBounds` in `DS_Store.toml` then sets only its position
 
 Remaining keywords (`predicate`, `arch`, `windowed`, `app_name`, …) are forwarded to [`AppInfo`](@ref).
 
@@ -671,10 +671,10 @@ function volume_layout(config::AbstractDict; background = nothing, icon = nothin
 end
 
 """
-    volume_layout(dsstore::DSStoreTOML, parameters; background = nothing, icon = nothing) -> DmgPack.VolumeLayout
+    volume_layout(dsstore::DSStoreTOML, parameters; background = nothing, icon = nothing, kwargs...) -> DmgPack.VolumeLayout
 
 Finder presentation of the disk image described by the `DS_Store.toml` template, rendered with
-`parameters`. See [`volume_layout(::AbstractDict)`](@ref) for the format.
+`parameters`. See [`volume_layout(::AbstractDict)`](@ref) for the format and the keywords.
 """
 function volume_layout(dsstore::DSStoreTOML, parameters; kwargs...)
     config = TOML.parse(render_template(dsstore.path, parameters))
@@ -715,7 +715,8 @@ the staged `.app`:
 
 - the `Applications` link and the `.DS_Store` with the window options and icon positions, from
   `DS_Store.toml`, or a ready-made `.DS_Store` (`dmg.dsstore` given as a path) copied as is;
-- the background picture `dmg.background` (`meta/dmg/background.tiff`), as `.background/background.tiff`;
+- the background picture `dmg.background` (`meta/dmg/background.tiff`, or one converted from
+  `meta/dmg/background.svg` or `meta/dmg/background.png`), as `.background/background.tiff`;
 - the volume icon `dmg.volume_icon` (`meta/dmg/volume.icns`, by default the application's icon), as
   `.VolumeIcon.icns`. macOS shows it only for images from `DmgPack.HFSPlusBackend`, so it is left
   out with the xorriso backend.
@@ -821,8 +822,11 @@ active project's preferences when `project` is omitted.
 - `preferences = project_preferences(project)`: Preferences dictionary used for the defaults below
 - `apprun`: Path to the `AppRun` template; resolved from `meta/appimage/AppRun.sh`
 - `command::Cmd`: Command launching the application; defaults to `appimage.command` preference
-- `compression`: squashfs compressor, one of `:zstd`, `:gzip` or `:xz`; defaults to the
+- `compression`: squashfs compressor, one of `:zstd` or `:gzip`; defaults to the
   `appimage.compression` preference, or `:zstd` when that is unset
+
+The runtime put in front of the payload is the one for `arch`, among those `deps/build.jl`
+fetches (see `AppImagePack.get_runtime`).
 
 Remaining keywords (`predicate`, `arch`, `app_name`, …) are forwarded to [`AppInfo`](@ref).
 
