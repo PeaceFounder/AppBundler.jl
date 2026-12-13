@@ -64,6 +64,15 @@ function install_app(app_stage)
     main = joinpath(app_stage, "Contents/Libraries/main")
     write(main, "#!/bin/sh\necho \"Hello World\"\n")
     chmod(main, 0o755)
+
+    # A read-only executable in a read-only directory, as copied from a Julia artifact: deep signing
+    # writes a signature into it, which validation checks for a timestamp and the hardened runtime
+    bin = joinpath(app_stage, "Contents/Libraries/bin")
+    mkpath(bin)
+    helper = joinpath(bin, "helper")
+    cp(DmgPack.Utils.launcher_stub(:x86_64), helper)
+    chmod(helper, 0o555)
+    chmod(bin, 0o555)
 end
 
 root = mktempdir()

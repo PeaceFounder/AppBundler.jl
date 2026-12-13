@@ -33,8 +33,11 @@ Finder view options of a folder, as stored in its `bwsp` (window), `icvp`
 are the values Finder wrote for a typical application disk image.
 
 Window (`bwsp`):
-- `WindowBounds`: `(x, y, width, height)` of the window, in points, the title bar included.
-  `DmgPack.VolumeLayout` works it out from the size of the background picture
+- `WindowBounds`: `(x, y, width, height)` of the window, in points, the title bar included. `(x, y)`
+  is the window's lower left corner, measured from the lower left corner of the screen: y runs from
+  bottom to top. Finder cannot place a window relative to the centre of the screen, but moves it
+  onto the display when it would be off it. The default is a 600×338 point icon area at (200, 120);
+  `DmgPack.VolumeLayout` sizes the window to its background picture
 - `ShowSidebar`, `ContainerShowSidebar`, `SidebarWidth`
 - `ShowToolbar`, `ShowTabView`, `ShowStatusBar`, `ShowPathbar`
 
@@ -51,9 +54,17 @@ Other:
 What is shown behind the icons (`backgroundType` and the picture) is not a view option here:
 the picture is part of a [`DSStoreLayout`](@ref) as an alias, see [`background_alias`](@ref).
 """
+# Finder's title bar, which `WindowBounds` includes, with the toolbar hidden
+const TITLEBAR_HEIGHT = 22
+# The icon area of a window when neither a size nor a background picture is given, and where its
+# lower left corner is put on the screen, in points from the lower left corner of the screen
+const DEFAULT_WINDOW_SIZE = (600, 338)
+#const DEFAULT_WINDOW_POSITION = (340, 220)
+const DEFAULT_WINDOW_POSITION = (200, 120)
+
 Base.@kwdef struct ViewConfig
     # Window (bwsp)
-    WindowBounds::NTuple{4, Int} = (200, 120, 600, 360)
+    WindowBounds::NTuple{4, Int} = (DEFAULT_WINDOW_POSITION..., DEFAULT_WINDOW_SIZE[1], DEFAULT_WINDOW_SIZE[2] + TITLEBAR_HEIGHT)
     ShowSidebar::Bool = true
     ContainerShowSidebar::Bool = true
     SidebarWidth::Int = 0

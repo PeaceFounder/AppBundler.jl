@@ -277,7 +277,7 @@ function parameters(msix::MSIX)
     _parameters = parameters(msix.appinfo)
     
     _parameters["COMMAND_EXE"] = first(msix.command)
-    _parameters["COMMAND_ARGS"] = MsixPack.xml_escape_args(msix.command)
+    _parameters["COMMAND_ARGS"] = MsixPack.Utils.xml_escape_args(msix.command)
     _parameters["PUBLISHER"] = msix.publisher
     
     return _parameters
@@ -287,13 +287,11 @@ end
 function stage_layout(msix::MSIX; parameters = parameters(msix))
 
     manifest = render_template(msix.appxmanifest, parameters)
-    assets = msix.icon isa IconSource ? MsixPack.IconSource(msix.icon.path, msix.store_icon_plate) : msix.icon
-    resources_pri = msix.resources_pri
+    # A prepared Assets/ directory, or the .png/.svg icon MsixPack generates the MSIX icons from
+    assets = msix.icon isa IconSource ? msix.icon.path : msix.icon
     installer_data = render_template(msix.msixinstallerdata, parameters)
 
-    return MsixPack.MSIXLayout(
-        manifest, assets, resources_pri, installer_data
-    )
+    return MsixPack.MSIXLayout(; manifest, assets, msix.store_icon_plate, msix.resources_pri, installer_data)
 end
 
 
@@ -323,7 +321,7 @@ function bundle(setup::Function, msix::MSIX, destination::String; compress = tru
     #setup(app_stage)
 
     (; path_length_threshold, skip_long_paths, skip_symlinks, skip_unicode_paths) = msix
-    MsixPack.ensure_windows_compatability(app_stage; path_length_threshold, skip_long_paths, skip_symlinks, skip_unicode_paths)
+    MsixPack.Utils.ensure_windows_compatability(app_stage; path_length_threshold, skip_long_paths, skip_symlinks, skip_unicode_paths)
     
     if compress
         publisher = isnothing(signer) ? msix.publisher : signer.publisher
@@ -491,7 +489,7 @@ project's preferences when `project` is omitted.
 - `backend = dmg_backend(preferences)`: Disk image backend used to build the `.dmg`. Either `DmgPack.XorrisoBackend` (`dmg.backend = "xorriso"`, with the `dmg.xorriso.hfsplus` setting) or `DmgPack.HFSPlusBackend` (`dmg.backend = "hfsplus"`, with `dmg.hfsplus.free_space` controlling spare space in the image)
 - `compression`: Compression algorithm for the disk image (`:lzma`, `:bzip2`, `:zlib`, or `:lzfse`); defaults to `dmg.compression` preference
 - `volume_icon`: Icon of the mounted disk image, as a path to an `.icns` file or an [`IconSource`](@ref), or `nothing`; resolved from `meta/dmg/volume.icns`, which defaults to the application icon, when the `dmg.volume_icon` preference is `true`. Shown only for images built with the `hfsplus` backend
-- `background`: Path of the picture shown in the installer window, or `nothing`; resolved from `meta/dmg/background.tiff`
+- `background`: Path of the picture shown in the installer window, or `nothing`; resolved from `meta/dmg/background.tiff`, or else `meta/dmg/background.svg` or `meta/dmg/background.png`, which are converted to a TIFF file when the volume is staged. The window takes the size of the picture unless `DS_Store.toml` sets `WindowBounds`
 
 Remaining keywords (`predicate`, `arch`, `windowed`, `app_name`, …) are forwarded to [`AppInfo`](@ref).
 
@@ -579,14 +577,14 @@ end
 function stage_layout(dmg::DMG; parameters = parameters(dmg))
 
     info_plist = render_template(dmg.info_config, parameters)
-    icon = dmg.icon isa IconSource ? DmgPack.IconSource(dmg.icon.path) : dmg.icon
-    launcher = DmgPack.launcher_stub(dmg.appinfo.arch)
+    icon = dmg.icon isa IconSource ? dmg.icon.path : dmg.icon
+    launcher = DmgPack.Utils.launcher_stub(dmg.appinfo.arch)
 
     return DmgPack.AppLayout(; info_plist, icon, launcher)
 end
 
 """
-    volume_layout(config::AbstractDict; background = nothing, icon = nothing) -> DmgPack.VolumeLayout
+    volume_layout(config::AbstractDict; background = nothing, icon = nothing, kwargs...) -> DmgPack.VolumeLayout
 
 The Finder layout of a disk image from the `DS_Store.toml` format, i.e. a dictionary with string keys:
 
@@ -598,7 +596,8 @@ applications_position = [432, 150]   # the Applications link; false leaves the l
 "README.txt" = [300, 280]
 
 [".".bwsp]                           # window options, see DmgPack.DSStore.ViewConfig
-WindowBounds = [200, 120, 600, 360]
+WindowBounds = [200, 120, 600, 360]  # with a background picture, only the position is used
+ShowSidebar = false
 
 [".".icvp]                           # icon view options, see DmgPack.DSStore.ViewConfig
 iconSize = 180.0
@@ -609,11 +608,19 @@ a `backgroundType` in it is not used, since the background is the picture given 
 The background picture and the volume icon are project files rather than keys, `meta/dmg/background.tiff`
 and `meta/dmg/volume.icns`; they are passed in as `background` and `icon`.
 
+`WindowBounds = [x, y, width, height]` places the window: `(x, y)` is its lower left corner,
+measured from the lower left corner of the screen, and the height includes the title bar. Without
+a background picture the bounds are used as they are. With one, only the position is: the size is
+worked out from the picture, its icon area the picture's size in points with the title bar and,
+when shown, the sidebar added (see `DmgPack.VolumeLayout`). Without `WindowBounds`, the window is
+placed at DmgPack's default position. Other keywords, such as `window_size` and `window_position`,
+are passed on to `DmgPack.VolumeLayout`; bounds used as they are leave them unused.
+
 Files written for earlier versions follow the `.DS_Store` structure throughout. In those, a `[name]`
 table with an `Iloc` entry sets a position: `Applications` that of the link, a name ending in `.app`
 that of the application (the name itself is not used), and any other name an entry of `icons`.
 """
-function volume_layout(config::AbstractDict; background = nothing, icon = nothing)
+function volume_layout(config::AbstractDict; background = nothing, icon = nothing, kwargs...)
 
     kw = Dict{Symbol, Any}()
     icons = Pair{String, Any}[]
@@ -624,7 +631,19 @@ function volume_layout(config::AbstractDict; background = nothing, icon = nothin
             if get(get(entry, "icvp", Dict()), "backgroundType", 0) == 1
                 @warn "backgroundType = 1 (a plain color) is not carried by a volume layout; the default background is used"
             end
-            kw[:view] = DmgPack.DSStore.ViewConfig(entry)
+            # Passed on as view options, so that VolumeLayout can work out WindowBounds
+            view = DmgPack.DSStore.ViewConfig(entry)
+            for field in fieldnames(DmgPack.DSStore.ViewConfig)
+                field === :WindowBounds || (kw[field] = getfield(view, field))
+            end
+            if haskey(get(entry, "bwsp", Dict()), "WindowBounds")
+                if isnothing(background)
+                    kw[:WindowBounds] = view.WindowBounds
+                else
+                    # The position is kept and the size taken from the picture
+                    kw[:window_position] = view.WindowBounds[1:2]
+                end
+            end
         elseif key == "app_position"
             kw[:app_position] = entry
         elseif key == "applications_position"
@@ -647,7 +666,8 @@ function volume_layout(config::AbstractDict; background = nothing, icon = nothin
         end
     end
 
-    return DmgPack.VolumeLayout(; legacy..., kw..., icons = sort!(icons; by = first), background, icon)
+    options = merge(legacy, kw, Dict{Symbol, Any}(kwargs))
+    return DmgPack.VolumeLayout(; options..., icons = sort!(icons; by = first), background, icon)
 end
 
 """
@@ -759,7 +779,7 @@ function bundle(setup::Function, dmg::DMG, destination::String; compress = true,
     @info "Installing app into staging area..."
     setup(app_stage)
 
-    DmgPack.clean_app_stage(app_stage)
+    DmgPack.Utils.clean_app_stage(app_stage)
 
     if !isnothing(signer)
         @info "Codesigning app..."

@@ -16,6 +16,20 @@ end
 
 const MUSTACHE_TAG = r"\{\{[^}]*\}\}"
 
+import AppBundler.IconTools as IconTools
+
+# A 400×300 point background picture: an SVG, a PNG at 72 dpi, or a TIFF converted from the SVG
+const BACKGROUND_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#3a6ea5"/></svg>"""
+function background_picture(file)
+    svg = joinpath(mktempdir(), "background.svg")
+    write(svg, BACKGROUND_SVG)
+    endswith(file, ".svg")  && return BACKGROUND_SVG
+    endswith(file, ".tiff") && return IconTools.totiff(svg)
+    png = joinpath(dirname(svg), "background.png")
+    IconTools.save(png, IconTools.IconForge.render(IconTools.load(svg), 300, 400))
+    return read(png)
+end
+
 BINARY_TARGETS = [key for (key, rule) in AppBundler.RULES if rule.template == false && !isnothing(rule.default) ]
 
 @testset "Binary artifact inlining" begin
@@ -175,15 +189,49 @@ end
         @test length(bytes) > 8
         @test be32(bytes, 1) == 1
         @test String(bytes[5:8]) == "Bud1"
-        @test isnothing(read(destination, AppBundler.DmgPack.DSStore.DSStoreLayout).backgroundImageAlias)
+        layout = read(destination, AppBundler.DmgPack.DSStore.DSStoreLayout)
+        @test isnothing(layout.backgroundImageAlias)
+        @test layout.view.WindowBounds == (200, 120, 600, 360)   # a 600×338 icon area without a picture
 
-        # With a background picture in the project, the DS_Store shows it
+        # With a background picture in the project, the DS_Store shows it and the window takes its size
+        @testset "from $(basename(file))" for file in ("background.svg", "background.png", "background.tiff")
+            project = fresh_project()
+            mkpath(joinpath(project, "meta/dmg"))
+            write(joinpath(project, "meta/dmg", file), background_picture(file))   # 400×300 points
+            main_inline(project, "meta/dmg/DS_Store", String[])
+            layout = read(joinpath(project, "meta/dmg/DS_Store"), AppBundler.DmgPack.DSStore.DSStoreLayout)
+            @test layout.backgroundImageAlias.target.posix_path == "/.background/background.tiff"
+            @test layout.view.WindowBounds == (200, 120, 400, 322)
+        end
+
+        # WindowBounds of the project's DS_Store.toml: used as it is without a picture, and with one
+        # its position, the window sized to the picture
+        bounds(project) = read(joinpath(project, "meta/dmg/DS_Store"), AppBundler.DmgPack.DSStore.DSStoreLayout).view.WindowBounds
         project = fresh_project()
         mkpath(joinpath(project, "meta/dmg"))
-        write(joinpath(project, "meta/dmg/background.tiff"), "not really a picture")
+        write(joinpath(project, "meta/dmg/DS_Store.toml"), "[\".\".bwsp]\nWindowBounds = [1, 2, 300, 200]\n")
         main_inline(project, "meta/dmg/DS_Store", String[])
-        alias = read(joinpath(project, "meta/dmg/DS_Store"), AppBundler.DmgPack.DSStore.DSStoreLayout).backgroundImageAlias
-        @test alias.target.posix_path == "/.background/background.tiff"
+        @test bounds(project) == (1, 2, 300, 200)
+
+        write(joinpath(project, "meta/dmg/background.svg"), background_picture("background.svg"))   # 400×300 points
+        main_inline(project, "meta/dmg/DS_Store", String["--force"])
+        @test bounds(project) == (1, 2, 400, 322)
+    end
+
+    @testset "meta/dmg/background.tiff" begin
+        project = fresh_project()
+        @test_throws r"background.svg" main_inline(project, "meta/dmg/background.tiff", String[])
+
+        @testset "from $file" for file in ("background.svg", "background.png")
+            project = fresh_project()
+            mkpath(joinpath(project, "meta/dmg"))
+            write(joinpath(project, "meta/dmg", file), background_picture(file))
+            main_inline(project, "meta/dmg/background.tiff", String[])
+            images = IconTools.TIFF.images(joinpath(project, "meta/dmg/background.tiff"))
+            @test IconTools.pointsize(joinpath(project, "meta/dmg/background.tiff")) == (400, 300)
+            @test (first(images).width, first(images).height) == (400, 300)
+            file == "background.svg" && @test (last(images).width, last(images).height) == (800, 600)   # rendered at 2× as well
+        end
     end
 
     @testset "$target" for target in ("meta/msix/certificate.pfx", "meta/dmg/certificate.pfx")

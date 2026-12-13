@@ -36,7 +36,7 @@ unpack("MyApp.dmg", mktempdir())                  # -> (; volume_name = "MyApp I
 ## The installer window: `VolumeLayout`
 
 ```julia
-VolumeLayout(; background = nothing, window_size = <size of background>, window_center = (640, 400),
+VolumeLayout(; background = nothing, window_size = <size of background>, window_position = (200, 120),
              app_position = (161, 150), applications_position = (432, 150), icons = [], icon = nothing,
              view_options...)
 ```
@@ -45,7 +45,7 @@ A `VolumeLayout` describes how Finder shows the volume root when the image is op
 
 - `background`: path of a picture shown behind the icons, or `nothing` for none. A `.png` or `.svg` picture is converted to a `.tiff` with a 1× and a 2× representation, so that it is sharp on Retina displays; any other file, such as a ready-made `.tiff`, is copied as it is. The picture is shown at its size in points: an SVG at one CSS pixel per point, a PNG at its size in pixels times 72 / dpi, so a 2× export is saved at 144 dpi. Finder shows no background from a picture with an alpha channel, so transparent parts of a converted picture are filled with the window's background colour (the `backgroundColor*` view options, white by default).
 - `window_size`: `(width, height)` of the window's icon area, the area the icon positions are measured in. It defaults to the size of `background`, so that the picture fills the window, and to `(600, 338)` without one. A picture whose size cannot be read, such as a `.jpg`, needs it given.
-- `window_center`: `(x, y)` of the centre of the window on the screen, measured from its top left corner. The window keeps it whatever its size.
+- `window_position`: `(x, y)` of the window's lower left corner on the screen, measured from the lower left corner of the screen, so y runs from bottom to top. The default is `(200, 120)`. Finder offers no way to centre a window on the screen; it only moves a window onto the display when it would be off it, so `(0, 100000)` puts the window at the top left.
 - `app_position`: `(x, y)` of the application's icon in the window.
 - `applications_position`: `(x, y)` of the `Applications` link the application is dragged onto; `nothing` leaves the link out.
 - `icons`: `name => (x, y)` for any other item placed in the volume root, such as a README.
@@ -60,11 +60,11 @@ A `VolumeLayout` describes how Finder shows the volume root when the image is op
   | `backgroundColorRed`, `backgroundColorGreen`, `backgroundColorBlue` | `1.0` each | window colour, also behind transparent parts of a converted picture; 0.0 to 1.0 |
   | `WindowBounds` | worked out | `(x, y, width, height)` of the whole window |
 
-`WindowBounds` is worked out from `window_size` and `window_center`: the 22-point title bar is added to the height and, when the sidebar is shown, `SidebarWidth` to the width, and the window is centred on `window_center`. Toolbar, tab, status and path bars, when shown, take height that is not added, so the icon area comes out smaller than `window_size`; showing them gives a warning. Given as a view option, `WindowBounds` is used as it is, the title bar included, and `window_size` and `window_center` are not looked at.
+`WindowBounds` is worked out from `window_size` and `window_position`: the 22-point title bar is added to the height and, when the sidebar is shown, `SidebarWidth` to the width, and the window's lower left corner is put at `window_position`. Toolbar, tab, status and path bars, when shown, take height that is not added, so the icon area comes out smaller than `window_size`; showing them gives a warning. Given as a view option, `WindowBounds` is used as it is, the title bar included, and `window_size` and `window_position` are not looked at.
 
 ```julia
-# The installer window of a 654 × 422 point picture, centred at (427, 322): WindowBounds (100, 100, 654, 444)
-VolumeLayout(; background = "background.svg", icon = "icon.svg", window_center = (427, 322),
+# The installer window of a 654 × 422 point picture at (100, 100): WindowBounds (100, 100, 654, 444)
+VolumeLayout(; background = "background.svg", icon = "icon.svg", window_position = (100, 100),
              app_position = (197, 195), applications_position = (473, 195),
              iconSize = 128, textSize = 13)
 

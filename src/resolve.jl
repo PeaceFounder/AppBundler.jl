@@ -35,7 +35,8 @@ _path(x::DSStoreTOML) = x.path
 - `default`: built-in file, as a function returning a path (lazy, so package paths
   are looked up at run time rather than frozen at precompile time).
 - `derive`: full target name this target is generated from when the project has no
-  own file. The result then has *that* target's format.
+  own file, or several names tried in order, the first one found winning. The result
+  then has *that* target's format.
 - `template`: the file is a Mustache template (used by `inline --render`; staging
   code renders the fields it knows are templates).
 
@@ -44,12 +45,16 @@ Resolution order: own file → `derive` → `default` → `nothing`.
 struct Rule
     format::Type
     default::Union{Function, Nothing}
-    derive::Union{String, Nothing}
+    derive::Vector{String}          # empty when the target is not generated from another
     template::Bool
 end
 
+derive_list(::Nothing) = String[]
+derive_list(target::AbstractString) = [String(target)]
+derive_list(targets) = String[t for t in targets]
+
 Rule(format::Type = String; default = nothing, derive = nothing, template = false) =
-    Rule(format, default, derive, template)
+    Rule(format, default, derive_list(derive), template)
 
 "Lazy path into the built-in recipes directory."
 defaultdir(name::AbstractString) = () -> joinpath(DEFAULT_DIR, name)
@@ -82,7 +87,9 @@ const TARGETS = (
             "DS_Store.toml"      => Rule(DSStoreTOML; default = "dmg/DS_Store.toml" |> defaultdir, template = true),
             "DS_Store"           => Rule(; derive = "meta/dmg/DS_Store.toml"),
             "main.sh"            => Rule(; default = "dmg/main.sh" |> defaultdir, template = true),
-            "background.tiff"    => Rule(),
+            "background.svg"     => Rule(),
+            "background.png"     => Rule(),
+            "background.tiff"    => Rule(; derive = ("meta/dmg/background.svg", "meta/dmg/background.png")),
             "certificate.pfx"    => Rule(),
         ),
         "snap" => (
@@ -147,8 +154,8 @@ function locate(project::AbstractString, target::AbstractString;
         isnothing(path) || return (; value = r.format(path), origin = :project, from = target)
     end
 
-    if !isnothing(r.derive)
-        found = locate(project, r.derive; predicate)
+    for source in r.derive
+        found = locate(project, source; predicate)
         isnothing(found) || return found
     end
 
@@ -210,12 +217,15 @@ function resolve(target::AbstractString; predicate = nothing)
         path = with_predicate(default, predicate)
         isnothing(path) && error("Built-in default for $target is missing: $default. This is a packaging bug.")
         return path
-    elseif !isnothing(r.derive)
-        return resolve(r.derive; predicate)
-    else
-        error("$target has no built-in default")
     end
+    for source in r.derive
+        has_builtin(source) && return resolve(source; predicate)
+    end
+    error("$target has no built-in default")
 end
+
+"Whether `target` resolves to a built-in default, its own or that of a target it is derived from."
+has_builtin(target::AbstractString) = (r = rule(target); !isnothing(r.default) || any(has_builtin, r.derive))
 
 resolve(::Nothing, target::AbstractString; predicate = nothing) = resolve(target; predicate)
 
@@ -306,6 +316,11 @@ const GENERATORS = Dict{String, Function}(
     "meta/dmg/icon.icns"        => (src, dest; _...) -> write(dest, IconTools.toicns(IconTools.load(src.path))),
     "meta/dmg/volume.icns"      => (src, dest; _...) -> src isa IconSource ?
                                        write(dest, IconTools.toicns(IconTools.load(src.path))) : cp(src, dest),
+    "meta/dmg/background.tiff"  => (src, dest; project, preferences, _...) -> begin
+                                       isnothing(src) && error("meta/dmg/background.tiff is generated from meta/dmg/background.svg " *
+                                                               "or meta/dmg/background.png; the project has neither")
+                                       write(dest, IconTools.totiff(src; plate = background_plate(project, preferences)))
+                                   end,
     "meta/dmg/DS_Store"         => (src, dest; parameters, project, _...) ->
                                        DmgPack.materialize_dsstore(
                                            volume_layout(src, parameters; background = resolve(project, "meta/dmg/background.tiff")), dest;
@@ -316,6 +331,15 @@ const GENERATORS = Dict{String, Function}(
 )
 
 
+
+# The colour transparent parts of a background picture are flattened onto: the window's background
+# colour of the project's DS_Store.toml, as when the picture is converted during the build
+function background_plate(project, preferences)
+    dsstore = resolve(project, "meta/dmg/DS_Store")
+    dsstore isa DSStoreTOML || return IconTools.RGBA(1.0, 1.0, 1.0, 1.0)   # a ready-made .DS_Store
+    view = volume_layout(dsstore, DMG(project; preferences) |> parameters).view
+    return IconTools.RGBA(view.backgroundColorRed, view.backgroundColorGreen, view.backgroundColorBlue, 1.0)
+end
 
 # need to make a pure function here
 function get_template_parameters(project_dir, target; defines = [])

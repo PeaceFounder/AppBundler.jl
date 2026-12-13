@@ -187,7 +187,7 @@ position(p) = length(p) == 2 ? (Int(p[1]), Int(p[2])) :
     throw(ArgumentError("an icon position is (x, y), got $(repr(p))"))
 
 """
-    VolumeLayout(; background = nothing, window_size = <size of background>, window_center = (640, 400),
+    VolumeLayout(; background = nothing, window_size = <size of background>, window_position = (200, 120),
                  app_position = (161, 150), applications_position = (432, 150), icons = [], icon = nothing,
                  view_options...)
 
@@ -204,8 +204,9 @@ How the root folder of the disk image is presented when it is opened in Finder:
   `icons` are measured in. It defaults to the size of `background` (see `IconTools.pointsize`, which
   reads `.png`, `.svg` and `.tiff` pictures), so that the picture fills the window, and to
   `(600, 338)` without one
-- `window_center`: `(x, y)` of the centre of the window on the screen, in points from its top left
-  corner; the window keeps it whatever its size
+- `window_position`: `(x, y)` of the lower left corner of the window on the screen, in points from the
+  lower left corner of the screen, so y runs from bottom to top. Finder cannot centre a window on the
+  screen, but moves it onto the display when it would be off it.
 - `app_position`: `(x, y)` of the application icon in the window
 - `applications_position`: `(x, y)` of the `Applications` link the application is dragged onto; `nothing` leaves the link out
 - `icons`: `name => (x, y)` for any other item placed in the volume root
@@ -215,7 +216,7 @@ How the root folder of the disk image is presented when it is opened in Finder:
   and [`XorrisoBackend`](@ref) cannot
 - `view_options`: window and icon view options, the fields of [`DSStore.ViewConfig`](@ref) such as
   `iconSize`, `textSize` or `ShowSidebar`. The window's `WindowBounds` is worked out from `window_size`
-  and `window_center` (see [`view_config`](@ref)); given here, it is used as it is instead
+  and `window_position` (see [`view_config`](@ref)); given here, it is used as it is instead
 
 The layout names neither the application nor the volume. [`stage`](@ref) reads the name of the
 bundle from the volume root and takes the volume name, which the background picture is referred
@@ -256,10 +257,8 @@ function materialize_background(source::String, destination; plate = IconTools.R
     return
 end
 
-# Finder's title bar, which `WindowBounds` includes, with the toolbar hidden
-const TITLEBAR_HEIGHT = 22
-const DEFAULT_WINDOW_SIZE = (600, 338)
-const DEFAULT_WINDOW_CENTER = (640, 400)
+# Shared with the defaults of ViewConfig, so that a window is placed alike whichever way it is made
+using .DSStore: TITLEBAR_HEIGHT, DEFAULT_WINDOW_SIZE, DEFAULT_WINDOW_POSITION
 
 point_pair(p, what) = length(p) == 2 ? (Int(p[1]), Int(p[2])) :
     throw(ArgumentError("$what is a pair of numbers, got $(repr(p))"))
@@ -273,20 +272,21 @@ function background_size(path::AbstractString)
 end
 
 """
-    view_config(; window_size = (600, 338), window_center = (640, 400), view_options...) -> ViewConfig
+    view_config(; window_size = (600, 338), window_position = (200, 120), view_options...) -> ViewConfig
 
-The [`DSStore.ViewConfig`](@ref) with `view_options` and the `WindowBounds` of a window centred at
-`window_center` with an icon area of `window_size`, both in points. The title bar is added to the
-height and, when `ShowSidebar`, `SidebarWidth` to the width. The toolbar, tab bar, status bar and
-path bar are not accounted for; showing them warns. `WindowBounds` given in `view_options` is used
-as it is, and `window_size` and `window_center` are then not looked at.
+The [`DSStore.ViewConfig`](@ref) with `view_options` and the `WindowBounds` of a window with its lower
+left corner at `window_position`, measured from the lower left corner of the screen, and an icon area
+of `window_size`, both in points. The title bar is added to the height and, when `ShowSidebar`,
+`SidebarWidth` to the width. The toolbar, tab bar, status bar and path bar are not accounted for;
+showing them warns. `WindowBounds` given in `view_options` is used
+as it is, and `window_size` and `window_position` are then not looked at.
 """
-function view_config(; window_size = DEFAULT_WINDOW_SIZE, window_center = DEFAULT_WINDOW_CENTER, view_options...)
+function view_config(; window_size = DEFAULT_WINDOW_SIZE, window_position = DEFAULT_WINDOW_POSITION, view_options...)
 
     haskey(view_options, :WindowBounds) && return ViewConfig(; view_options...)
 
     w, h = point_pair(window_size, "window_size")
-    cx, cy = point_pair(window_center, "window_center")
+    x, y = point_pair(window_position, "window_position")
     (w > 0 && h > 0) || throw(ArgumentError("window_size must be positive, got $((w, h))"))
 
     view = ViewConfig(; view_options...)
@@ -295,17 +295,21 @@ function view_config(; window_size = DEFAULT_WINDOW_SIZE, window_center = DEFAUL
     width = w + (view.ShowSidebar ? view.SidebarWidth : 0)
     height = h + TITLEBAR_HEIGHT
 
-    return ViewConfig(; view_options..., WindowBounds = (cx - width ÷ 2, cy - height ÷ 2, width, height))
+    return ViewConfig(; view_options..., WindowBounds = (x, y, width, height))
 end
 
 function VolumeLayout(; background = nothing,
                       view = nothing,
-                      window_size = isnothing(background) ? DEFAULT_WINDOW_SIZE : background_size(background),
-                      window_center = DEFAULT_WINDOW_CENTER, app_position = (161, 150),
+                      window_size = nothing,
+                      window_position = DEFAULT_WINDOW_POSITION, app_position = (161, 150),
                       applications_position = (432, 150), icons = [], icon = nothing, view_options...)
 
     if isnothing(view)
-        view = view_config(; window_size, window_center, view_options...)
+        # The picture is measured only when the window is sized from it
+        if isnothing(window_size) && !haskey(view_options, :WindowBounds)
+            window_size = isnothing(background) ? DEFAULT_WINDOW_SIZE : background_size(background)
+        end
+        view = view_config(; window_size = something(window_size, DEFAULT_WINDOW_SIZE), window_position, view_options...)
     end
 
     return VolumeLayout(view, background, position(app_position),
@@ -401,11 +405,56 @@ end
 # Signing
 # ---------------------------------------------------------------------------
 
+# Give the owner write permission on `path` and, for a directory, on everything in it, as
+# `rcodesign` writes signatures into the files in place. Files copied from Julia artifacts, which
+# are installed read-only, are read-only otherwise. Links are left alone.
+function make_writable(path)
+    add_write(p) = (mode = filemode(p) & 0o7777; mode & 0o200 == 0 && chmod(p, mode | 0o200))
+    islink(path) && return
+    add_write(path)
+    isdir(path) || return
+    for (root, dirs, files) in walkdir(path)
+        for name in [dirs; files]
+            p = joinpath(root, name)
+            islink(p) || add_write(p)
+        end
+    end
+    return
+end
+
+# Bundle-relative paths of the executables (Mach-O files of type MH_EXECUTE) in the bundle `app`
+# other than its main executable, e.g. helpers and tools from Julia artifacts. Links are skipped.
+function nested_executables(app)
+    isdir(app) || return String[]
+    info_plist = joinpath(app, "Contents/Info.plist")
+    main = isfile(info_plist) ? joinpath("Contents/MacOS", extract_executable_name(read(info_plist, String))) : nothing
+    found = String[]
+    for (dir, _, files) in walkdir(app), name in files
+        path = joinpath(dir, name)
+        islink(path) && continue
+        slices = Validation.macho_slices(path)
+        isnothing(slices) && continue
+        any(slice -> slice.filetype == Validation.MH_EXECUTE, slices) || continue
+        rel = relpath(path, app)
+        rel == main || push!(found, rel)
+    end
+    return sort!(found)
+end
+
 """
     sign(app_stage, signer::PfxSigner; entitlements = nothing, shallow_signing = false,
          hardened_runtime = true, timestamp = true)
 
-Sign the application bundle (or file) `app_stage` with `rcodesign`.
+Sign the application bundle (or file) `app_stage` with `rcodesign`. The signatures are written into the
+files in place, so read-only files in `app_stage`, such as those copied from Julia artifacts, are made
+writable by their owner first.
+
+`rcodesign` applies the hardened runtime and the entitlements to the main executable only; nested code
+gets just the certificate and the timestamp. With deep signing, every other executable in the bundle,
+such as the program the launcher starts or a tool from a Julia artifact, is therefore given them
+explicitly, as notarization requires the hardened runtime on every executable and the program needs
+the entitlements (for instance to allow JIT compilation) under it. Libraries keep the flags of their
+signature; the hardened runtime of the process is that of its executable.
 
 # Keyword Arguments
 - `entitlements`: contents of an entitlements plist embedded in the signature, or `nothing`
@@ -419,8 +468,20 @@ Sign the application bundle (or file) `app_stage` with `rcodesign`.
 function sign(app_stage, signer::PfxSigner; entitlements = nothing, shallow_signing = false, hardened_runtime = true, timestamp = true)
 
     shallow_flag = shallow_signing ? `--shallow` : ``
-    runtime_flag = hardened_runtime ? `--code-signature-flags runtime` : ``
     timestamp_flag = timestamp ? `` : `--timestamp-url none`
+
+    make_writable(app_stage)
+
+    # Settings for the main executable, unscoped, and for every other executable, scoped by its path
+    scopes = shallow_signing ? [nothing] : [nothing; nested_executables(app_stage)]
+    scoped(value, scope) = isnothing(scope) ? value : "$scope:$value"
+
+    runtime_flag = ``
+    if hardened_runtime
+        for scope in scopes
+            runtime_flag = `$runtime_flag --code-signature-flags $(scoped("runtime", scope))`
+        end
+    end
 
     entitlements_flag = ``
     entitlements_path = nothing
@@ -428,7 +489,9 @@ function sign(app_stage, signer::PfxSigner; entitlements = nothing, shallow_sign
     if !isnothing(entitlements)
         entitlements_path = tempname()
         write(entitlements_path, entitlements)
-        entitlements_flag = `--entitlements-xml-path $entitlements_path`
+        for scope in scopes
+            entitlements_flag = `$entitlements_flag --entitlements-xml-path $(scoped(entitlements_path, scope))`
+        end
     end
 
     try

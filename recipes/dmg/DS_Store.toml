@@ -5,16 +5,23 @@
 app_position = [161, 150]
 applications_position = [432, 150]
 
-# The picture behind the icons is meta/dmg/background.tiff, and the icon of the mounted disk
+# The picture behind the icons is meta/dmg/background.tiff (or one converted from
+# meta/dmg/background.svg or meta/dmg/background.png), and the icon of the mounted disk
 # meta/dmg/volume.icns (the application's icon unless given; see the dmg.volume_icon preference).
 
+# Window: WindowBounds = [x, y, width, height]. x and y are its lower left corner, measured from
+# the lower left corner of the screen (y runs upwards), and the height includes the 22 point
+# title bar. With a background picture only the position is used: the window is sized to the
+# picture. Finder cannot centre a window on the user's screen; it only moves one back onto the
+# display if it would be off it.
+
 [".".bwsp]
+WindowBounds = [200, 120, 600, 360]
 ShowSidebar = false
 ContainerShowSidebar = false
 ShowToolbar = false
 ShowStatusBar = false
 ShowTabView = false
-WindowBounds = [200, 120, 600, 360]
 SidebarWidth = 180
 ShowPathbar = false
 

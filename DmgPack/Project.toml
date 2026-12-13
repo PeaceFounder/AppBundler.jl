@@ -1,6 +1,6 @@
 name = "DmgPack"
 uuid = "6e7a0f3b-cf71-4857-a6ad-67c765e2dd4a"
-version = "0.2.0"
+version = "0.2.1"
 authors = ["Janis Erdmanis <janiserdmanis@protonmail.ch>"]
 
 [deps]

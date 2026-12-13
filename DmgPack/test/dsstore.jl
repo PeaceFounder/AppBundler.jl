@@ -17,6 +17,7 @@ background(path) = read_dsstore(path)["."][:icvp]["backgroundImageAlias"]
     entry = records(DSStoreLayout(["MyApp.app" => (1, 2)], opts))["."]
     @test entry[:icvl] == "icnv"
     @test entry[:bwsp]["WindowBounds"] == "{{200, 120}, {600, 360}}"   # always written, the default if none given
+    @test ViewConfig().WindowBounds == VolumeLayout().view.WindowBounds    # as a VolumeLayout without a picture
     @test entry[:icvp]["backgroundType"] == 0
     @test !haskey(entry[:icvp], "backgroundImageAlias")
     @test ViewConfig(entry) == opts
@@ -111,26 +112,28 @@ end
 end
 
 @testset "Window bounds" begin
-    # Centred at (640, 400) by default; the title bar is added to the height of the icon area
-    @test VolumeLayout().view.WindowBounds == (340, 220, 600, 360)
-    @test VolumeLayout(; window_size = (500, 300)).view.WindowBounds == (390, 239, 500, 322)
+    # At (200, 120) from the lower left of the screen by default; the title bar
+    # is added to the height of the icon area
+    @test VolumeLayout().view.WindowBounds == (200, 120, 600, 360)
+    @test VolumeLayout(; window_size = (500, 300)).view.WindowBounds == (200, 120, 500, 322)
+    @test VolumeLayout(; window_position = (100, 200)).view.WindowBounds == (100, 200, 600, 360)
 
     # The window takes the size of the background picture: 654×422 points
     picture = joinpath(pkgdir(DmgPack), "assets/background.svg")
-    @test VolumeLayout(; background = picture).view.WindowBounds == (313, 178, 654, 444)
-    @test VolumeLayout(; background = picture, window_center = (427, 322)).view.WindowBounds == (100, 100, 654, 444)
-    @test VolumeLayout(; background = picture, window_size = (300, 200)).view.WindowBounds == (490, 289, 300, 222)
+    @test VolumeLayout(; background = picture).view.WindowBounds == (200, 120, 654, 444)
+    @test VolumeLayout(; background = picture, window_position = (100, 100)).view.WindowBounds == (100, 100, 654, 444)
+    @test VolumeLayout(; background = picture, window_size = (300, 200)).view.WindowBounds == (200, 120, 300, 222)
 
     svg = joinpath(mktempdir(), "background.svg")
     write(svg, """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>""")
-    @test VolumeLayout(; background = svg).view.WindowBounds == (440, 239, 400, 322)
+    @test VolumeLayout(; background = svg).view.WindowBounds == (200, 120, 400, 322)
 
     # View options are passed on; a shown sidebar widens the window
     layout = VolumeLayout(; window_size = (500, 300), SidebarWidth = 150, iconSize = 96)
-    @test layout.view.WindowBounds == (315, 239, 650, 322)
+    @test layout.view.WindowBounds == (200, 120, 650, 322)
     @test layout.view.iconSize == 96
     @test VolumeLayout(; window_size = (500, 300), SidebarWidth = 150, ShowSidebar = false).view.WindowBounds ==
-        (390, 239, 500, 322)
+        (200, 120, 500, 322)
     @test_logs (:warn, r"toolbar") VolumeLayout(; ShowToolbar = true)
     @test DmgPack.view_config(; window_size = (500, 300), SidebarWidth = 150, iconSize = 96) == layout.view
     @test DmgPack.view_config(; WindowBounds = (1, 2, 3, 4), window_size = (500, 300)).WindowBounds == (1, 2, 3, 4)
@@ -145,15 +148,15 @@ end
     jpg = joinpath(mktempdir(), "background.jpg")
     write(jpg, "jpeg bytes")
     @test_throws ArgumentError VolumeLayout(; background = jpg)
-    @test VolumeLayout(; background = jpg, window_size = (654, 422)).view.WindowBounds == (313, 178, 654, 444)
+    @test VolumeLayout(; background = jpg, window_size = (654, 422)).view.WindowBounds == (200, 120, 654, 444)
     @test_throws ArgumentError VolumeLayout(; background = "/somewhere/missing.png")
     @test_throws ArgumentError VolumeLayout(; window_size = (0, 100))
-    @test_throws ArgumentError VolumeLayout(; window_center = (1, 2, 3))
+    @test_throws ArgumentError VolumeLayout(; window_position = (1, 2, 3))
 
     # Written to the .DS_Store
     path = joinpath(mktempdir(), "DS_Store")
     DmgPack.materialize_dsstore(VolumeLayout(; background = picture), path; bundle_name = "MyApp.app", volume_name = "MyApp")
-    @test read(path, DSStoreLayout).view.WindowBounds == (313, 178, 654, 444)
+    @test read(path, DSStoreLayout).view.WindowBounds == (200, 120, 654, 444)
 end
 
 @testset "Staging a volume layout" begin
