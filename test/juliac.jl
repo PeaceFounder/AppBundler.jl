@@ -1,7 +1,7 @@
 using Test
 import AppBundler.JuliaC: JuliaCBundle, get_juliac, juliac_shim
 import AppBundler: stage, Snap, MSIX, DMG, AppImage, bundle, MsixPack, DmgPack
-import MsixPack: msix2exe
+import AppBundler.MsixPack.Utils: msix2exe
 
 # If we set environment variable JuliaC 
 withenv("JULIAC"=>"juliac_backup") do
