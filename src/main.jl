@@ -222,7 +222,7 @@ function main_build(sources_dir, ARGS)
 
         if msix2exe # false by default because depends on external resources
             
-            MsixPack.msix2exe(target, join((first(splitext(target)), ".exe")); bootstrap = resolve(sources_dir, "meta/msix/bootstrap.ps1"), force = overwrite_target, windowed = preferences["msix"]["bootstrapper_windowed"])
+            MsixPack.Utils.msix2exe(target, join((first(splitext(target)), ".exe")); bootstrap = resolve(sources_dir, "meta/msix/bootstrap.ps1"), force = overwrite_target, windowed = preferences["msix"]["bootstrapper_windowed"])
 
         end
 

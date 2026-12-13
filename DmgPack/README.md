@@ -12,10 +12,11 @@ import DmgPack: stage, sign, pack, unpack
 
 root = mktempdir()
 app = joinpath(root, "MyApp.app")                 # the name the app is signed and packed under
+signer = generate_signer()                        # a self-signed certificate, for testing
 
 stage(AppLayout(; info_plist, icon = "icon.svg", launcher = DmgPack.Utils.launcher_stub(:aarch64)), app)
 # ... install the application into app/Contents ...
-sign(app, generate_signer())
+sign(app, signer)
 
 stage(VolumeLayout(; background = "background.svg", icon = "icon.svg"), root)   # the window fits the picture
 
