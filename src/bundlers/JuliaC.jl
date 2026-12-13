@@ -13,15 +13,10 @@ const JULIAC_EXE = Sys.iswindows() ? "juliac.bat" : "juliac"
 
 
 """
-    get_cpu_target(platform::AbstractPlatform) -> String
+    get_cpu_target(arch::Symbol) -> String
 
-Get the appropriate CPU target string for the given platform architecture.
-
-# Arguments
-- `platform::AbstractPlatform`: Target platform
-
-# Returns
-- `String`: CPU target specification for Julia compilation
+The `JULIA_CPU_TARGET` for the CPU architecture `arch` (e.g. `:x86_64`, `:aarch64`), with
+generic code plus clones for common micro-architectures; `"generic"` for an unknown one.
 """
 function get_cpu_target(arch)
     arch === :i686        ?  "pentium4;sandybridge,-xsaveopt,clone_all"                        :
@@ -92,15 +87,14 @@ Build specification for compiling a Julia application into a native executable v
  
 Unlike `JuliaImgBundle`, which stages a full Julia runtime alongside precompiled package
 images, `JuliaCBundle` ahead-of-time compiles the application into a standalone native
-executable. The `juliac` tool must be installed and is looked up in `bin/juliac` under each
-entry of `DEPOT_PATH`, with `~/.julia/bin` as a final fallback.
+executable. The `juliac` command is resolved by [`get_juliac`](@ref).
  
 # Arguments
 - `project::String`: Path to the application directory containing `Project.toml`
  
 # Keyword Arguments
-- `juliac_cmd::Cmd = Cmd([juliac()])`: Command used to invoke `juliac`. Defaults to the
-  first `juliac` executable found on `DEPOT_PATH`
+- `juliac_cmd::Cmd = get_juliac()`: Command used to invoke `juliac`: the `JULIAC` environment
+  variable, the `juliac` app shim, or JuliaC from the active meta project
 - `trim::Bool = false`: When `true`, passes `--trim=safe` to `juliac`, removing unreachable
   code from the output binary
 - `args::Cmd = \`\``: Additional arguments forwarded verbatim to `juliac`
@@ -113,8 +107,8 @@ entry of `DEPOT_PATH`, with `~/.julia/bin` as a final fallback.
 # Minimal: compile with defaults
 pkg = JuliaCBundle("path/to/app")
  
-# Enable dead-code trimming and a custom executable name
-pkg = JuliaCBundle("path/to/app"; executable_name = "myapp", trim = true)
+# Enable dead-code trimming; the executable is named by `app_name` when staging
+pkg = JuliaCBundle("path/to/app"; trim = true)
 ```
 """
 @kwdef struct JuliaCBundle <: BuildSpec

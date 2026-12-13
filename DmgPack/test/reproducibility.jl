@@ -31,7 +31,7 @@ const FIXED = HFSPlusBackend(; uuid = UUID, timestamp = TIMESTAMP)
 # elements only, and its values change between Julia versions. The image depends on the versions of
 # the tools (the launcher stub, icon conversion, compression); update this when one of those changes
 # on purpose. It does not depend on the umask or on the system, as HFSPlusBackend normalizes modes.
-const IMAGE_SHA256 = "516f774a705e362df0a5c87593997b5452aa83056de17a5f3d42c111cf68acd6"
+const IMAGE_SHA256 = "8d3851c70b8bf9c3a6001d92d69f3f76ae964bcd884a5be176d6b6a471e303c9"
 
 const INFO_PLIST = """
 <?xml version="1.0" encoding="UTF-8"?>

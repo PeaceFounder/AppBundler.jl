@@ -1,6 +1,6 @@
 using Test
 using AppBundler
-import AppBundler: inline, main_inline, DEFAULT_DIR, BINARY_TARGETS, TEMPLATE_TARGETS, GENERATED_TARGETS
+import AppBundler: inline, main_inline, DEFAULT_DIR, resolve
 
 const EXAMPLE_DIR = joinpath(pkgdir(AppBundler), "examples", "GLApp")
 
@@ -12,21 +12,36 @@ function fresh_project()
     return project
 end
 
-recipe(path) = joinpath(DEFAULT_DIR, path)
+#recipe(path) = joinpath(DEFAULT_DIR, path)
 
 const MUSTACHE_TAG = r"\{\{[^}]*\}\}"
 
+import AppBundler.IconTools as IconTools
+
+# A 400×300 point background picture: an SVG, a PNG at 72 dpi, or a TIFF converted from the SVG
+const BACKGROUND_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#3a6ea5"/></svg>"""
+function background_picture(file)
+    svg = joinpath(mktempdir(), "background.svg")
+    write(svg, BACKGROUND_SVG)
+    endswith(file, ".svg")  && return BACKGROUND_SVG
+    endswith(file, ".tiff") && return IconTools.totiff(svg)
+    png = joinpath(dirname(svg), "background.png")
+    IconTools.save(png, IconTools.IconForge.render(IconTools.load(svg), 300, 400))
+    return read(png)
+end
+
+BINARY_TARGETS = [key for (key, rule) in AppBundler.RULES if rule.template == false && !isnothing(rule.default) ]
 
 @testset "Binary artifact inlining" begin
 
-    @testset "$target" for (target, source) in BINARY_TARGETS
+    @testset "$target" for target in BINARY_TARGETS
         project = fresh_project()
         #destination = inline(project, target; render = false)
         inline(project, target; render = false)
         
         destination = joinpath(project, target)
 
-        @test read(destination) == read(recipe(source))
+        @test read(destination) == read(resolve(target))
     end
 
     @testset "Existing destination requires force" begin
@@ -40,29 +55,32 @@ const MUSTACHE_TAG = r"\{\{[^}]*\}\}"
         @test read(destination, String) == "customised"
 
         inline(project, "meta/icon.png"; render = false, force = true)
-        @test read(destination) == read(recipe(BINARY_TARGETS["meta/icon.png"]))
+        @test read(destination) == read(resolve("meta/icon.png"))
     end
 end
 
 
+TEMPLATE_TARGETS = [key for (key, rule) in AppBundler.RULES if rule.template == true && !isnothing(rule.default)]
+
 @testset "Template rendering" begin
 
-    @testset "Raw copy: $target" for (target, source) in TEMPLATE_TARGETS
+    @testset "Raw copy: $target" for target in TEMPLATE_TARGETS
         project = fresh_project()
         inline(project, target; render = false)
         destination = joinpath(project, target)
-        @test read(destination, String) == read(recipe(source), String)
+        @test read(destination, String) == read(resolve(target), String)
     end
 
     # # CI workflows are skipped: GitHub Actions' own `${{ ... }}` syntax is not Mustache
-    meta_templates = sort!([target for target in keys(TEMPLATE_TARGETS) if startswith(target, "meta/")])
+    #meta_templates = sort!([target for target in keys(TEMPLATE_TARGETS) if startswith(target, "meta/")])
+    meta_templates = sort!([target for target in TEMPLATE_TARGETS if startswith(target, "meta/")])
 
     @testset "Rendered: $target" for target in meta_templates
         project = fresh_project()
         main_inline(project, target, String["--render"])
         destination = joinpath(project, target)
         content = read(destination, String)
-        raw = read(recipe(TEMPLATE_TARGETS[target]), String)
+        raw = read(resolve(target), String)
 
         @test !occursin(MUSTACHE_TAG, content)
         if occursin(MUSTACHE_TAG, raw)
@@ -139,6 +157,21 @@ end
         @test be32(bytes, 5) == length(bytes)
     end
 
+    @testset "meta/dmg/volume.icns" begin
+        # Generated from the application icon
+        project = fresh_project()
+        main_inline(project, "meta/dmg/volume.icns", String[])
+        bytes = read(joinpath(project, "meta/dmg/volume.icns"))
+        @test String(bytes[1:4]) == "icns"
+        @test be32(bytes, 5) == length(bytes)
+
+        # ... or copied from the project's own icon.icns
+        project = fresh_project()
+        main_inline(project, "meta/dmg/icon.icns", String[])
+        main_inline(project, "meta/dmg/volume.icns", String[])
+        @test read(joinpath(project, "meta/dmg/volume.icns")) == read(joinpath(project, "meta/dmg/icon.icns"))
+    end
+
     @testset "meta/snap/icon.png" begin
         project = fresh_project()
         main_inline(project, "meta/snap/icon.png", String[])
@@ -156,6 +189,49 @@ end
         @test length(bytes) > 8
         @test be32(bytes, 1) == 1
         @test String(bytes[5:8]) == "Bud1"
+        layout = read(destination, AppBundler.DmgPack.DSStore.DSStoreLayout)
+        @test isnothing(layout.backgroundImageAlias)
+        @test layout.view.WindowBounds == (200, 120, 600, 360)   # a 600×338 icon area without a picture
+
+        # With a background picture in the project, the DS_Store shows it and the window takes its size
+        @testset "from $(basename(file))" for file in ("background.svg", "background.png", "background.tiff")
+            project = fresh_project()
+            mkpath(joinpath(project, "meta/dmg"))
+            write(joinpath(project, "meta/dmg", file), background_picture(file))   # 400×300 points
+            main_inline(project, "meta/dmg/DS_Store", String[])
+            layout = read(joinpath(project, "meta/dmg/DS_Store"), AppBundler.DmgPack.DSStore.DSStoreLayout)
+            @test layout.backgroundImageAlias.target.posix_path == "/.background/background.tiff"
+            @test layout.view.WindowBounds == (200, 120, 400, 322)
+        end
+
+        # WindowBounds of the project's DS_Store.toml: used as it is without a picture, and with one
+        # its position, the window sized to the picture
+        bounds(project) = read(joinpath(project, "meta/dmg/DS_Store"), AppBundler.DmgPack.DSStore.DSStoreLayout).view.WindowBounds
+        project = fresh_project()
+        mkpath(joinpath(project, "meta/dmg"))
+        write(joinpath(project, "meta/dmg/DS_Store.toml"), "[\".\".bwsp]\nWindowBounds = [1, 2, 300, 200]\n")
+        main_inline(project, "meta/dmg/DS_Store", String[])
+        @test bounds(project) == (1, 2, 300, 200)
+
+        write(joinpath(project, "meta/dmg/background.svg"), background_picture("background.svg"))   # 400×300 points
+        main_inline(project, "meta/dmg/DS_Store", String["--force"])
+        @test bounds(project) == (1, 2, 400, 322)
+    end
+
+    @testset "meta/dmg/background.tiff" begin
+        project = fresh_project()
+        @test_throws r"background.svg" main_inline(project, "meta/dmg/background.tiff", String[])
+
+        @testset "from $file" for file in ("background.svg", "background.png")
+            project = fresh_project()
+            mkpath(joinpath(project, "meta/dmg"))
+            write(joinpath(project, "meta/dmg", file), background_picture(file))
+            main_inline(project, "meta/dmg/background.tiff", String[])
+            images = IconTools.TIFF.images(joinpath(project, "meta/dmg/background.tiff"))
+            @test IconTools.pointsize(joinpath(project, "meta/dmg/background.tiff")) == (400, 300)
+            @test (first(images).width, first(images).height) == (400, 300)
+            file == "background.svg" && @test (last(images).width, last(images).height) == (800, 600)   # rendered at 2× as well
+        end
     end
 
     @testset "$target" for target in ("meta/msix/certificate.pfx", "meta/dmg/certificate.pfx")

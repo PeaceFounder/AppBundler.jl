@@ -8,7 +8,7 @@ root_dir = dirname(dirname(@__DIR__))
 build_dir = joinpath(root_dir, "build")
 mkpath(build_dir)
 
-COMMON_ARGS = ["--force", "--selfsign", "--build-dir=$build_dir", "-Ddmg.backend=hfsplus"]
+COMMON_ARGS = ["--force", "--selfsign", "--build-dir=$build_dir", "-Ddmg.backend=hfsplus", "-Dmsix.bootstrapper=true"]
 
 # Nonprecompiled option is interesting to test on linux
 app_dir = joinpath(root_dir, "examples/modjulia")

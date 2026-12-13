@@ -17,7 +17,9 @@ target_bundle = Sys.islinux() ? "snap" : Sys.isapple() ? "dmg" : Sys.iswindows()
 
 include("utils.jl")
 
-args = ["build", app_dir, "--build-dir=$build_dir", "--target-name=glapp", "--target-bundle=$target_bundle", "-Djuliaimg.precompile=false", "-Dwindowed=true", "-Dmsix.bootstrapper=true"]
+# Signing is deep, which notarization requires and the validation below checks, whatever the
+# dmg.shallow_signing default
+args = ["build", app_dir, "--build-dir=$build_dir", "--target-name=glapp", "--target-bundle=$target_bundle", "-Djuliaimg.precompile=false", "-Dwindowed=true", "-Dmsix.bootstrapper=true", "-Ddmg.shallow_signing=false"]
 
 AppBundler.main(["inline", app_dir, "LocalPreferences.toml", "-Djuliaimg.precompile=false"])
 
@@ -28,12 +30,12 @@ if target_bundle == "snap"
     AppBundler.main(["inline", app_dir, "meta/snap/icon.png"])
 elseif target_bundle == "dmg"
     AppBundler.main(["inline", app_dir, "meta/dmg/icon.icns"])
-    password = AppBundler.main_inline(app_dir, "meta/dmg/certificate.pfx", String[])
-    push!(args, "--password", password) 
+    signer = AppBundler.main_inline(app_dir, "meta/dmg/certificate.pfx", String[])
+    push!(args, "--password", signer.password) 
 elseif target_bundle == "msix"
     AppBundler.main(["inline", app_dir, "meta/msix/Assets"])
-    password = AppBundler.main_inline(app_dir, "meta/msix/certificate.pfx", String[])
-    push!(args, "--password", password) 
+    signer = AppBundler.main_inline(app_dir, "meta/msix/certificate.pfx", String[])
+    push!(args, "--password", signer.password) 
 end
 
 AppBundler.main(args)
@@ -41,24 +43,14 @@ AppBundler.main(args)
 if Sys.isapple()
 
     dmg_path = joinpath(build_dir, target_name * ".dmg")
-    
-    @info "Verifying integrity of DMG bundle"
-    run(`hdiutil verify $dmg_path`)
 
-    with_mounted_dmg(dmg_path) do mount_point
-        @info "Verifying that the application is correctly codesigned"        
-        # Need to inspect the strict option
-        #run(`codesign --verify --deep --strict --verbose=4 "$mount_point/glapp.app"`)
-        run(`codesign --verify --deep --verbose=4 "$mount_point/GLApp.app"`)
-
-        @info "Verifying if the application has hardened runtime enabled"
-        io = IOBuffer()
-        run(pipeline(`codesign -dvv "$mount_point/GLApp.app"`, stderr=io))
-        output = String(take!(io))
-
-        @test occursin(r"Timestamp=", output)
-        @test occursin(r"flags=0x[0-9a-f]+\(runtime\)", output)
-    end
+    # The image's checksums, the deep strict code signature of the application with a secure timestamp
+    # and the hardened runtime on every executable, and the Finder layout. The self-signed certificate
+    # is taken as a Developer ID one, and AppBundler's default entitlements (recipes/dmg/Entitlements.plist)
+    # let a debugger attach, which is a warning here
+    @info "Validating the DMG bundle"
+    report = AppBundler.DmgPack.validate(dmg_path; selfsigned = true, get_task_allow = true, strict = false)
+    @test AppBundler.DmgPack.Validation.passed(report)
 end
 
 # # JuliaC example

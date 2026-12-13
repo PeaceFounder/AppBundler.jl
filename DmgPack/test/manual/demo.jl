@@ -5,7 +5,7 @@
 # spelled out below. It uses its own background picture of the same size, drawn as an SVG
 # (assets/background.svg) and converted to a TIFF with a 1× and a 2× representation, and the
 # IconTools example icon for the application and the volume. The window is not spelled
-# out: VolumeLayout sizes it to the picture and centres it where Claude's window is centred, which
+# out: VolumeLayout sizes it to the picture and puts it where Claude's window is, which
 # gives Claude's WindowBounds. On macOS, the built image is checked with `DmgPack.validate`, then
 # opened in Finder for a look.
 #
@@ -18,7 +18,8 @@
 #     julia --project=DmgPack DmgPack/test/manual/demo.jl [output.dmg]
 #
 # What to look for in Finder:
-# - the window opens at (100, 100), 654 × 444 points, without toolbar, sidebar or status bar
+# - the window opens 654 × 444 points large, 100 points from the left and from the bottom of the
+#   screen (the lower left), without toolbar, sidebar or status bar
 # - the background fills the window exactly, with no margin or scroll bar, and the arrow between
 #   the two icons; the text and the arrow are sharp on a Retina display
 # - MyApp (left) and Applications (right) at the ends of the arrow, as 140 pt icons with 12 pt labels
@@ -64,10 +65,10 @@ destination = length(ARGS) >= 1 ? abspath(ARGS[1]) : joinpath(mktempdir(), "MyAp
 background = joinpath(DMGPACK, "assets/background.svg")
 icon = joinpath(pkgdir(IconTools), "assets/icon.png")
 
-# Claude's window is (100, 100, 654, 444): a 654 × 422 point picture, a 22 point title bar, and
-# its centre at (100 + 654 ÷ 2, 100 + 444 ÷ 2). Its view options follow, spelled out (the other
-# ViewConfig defaults match it too)
-layout = VolumeLayout(; background, icon, window_center = (427, 322),
+# Claude's window is (100, 100, 654, 444): a 654 × 422 point picture and a 22 point title bar, its
+# lower left corner 100 points from the left and from the bottom of the screen. Its view options
+# follow, spelled out (the other ViewConfig defaults match it too)
+layout = VolumeLayout(; background, icon, window_position = (340, 220),
                       app_position = (197, 195), applications_position = (473, 195),
                       ShowSidebar = true, ContainerShowSidebar = true, SidebarWidth = 0,
                       ShowToolbar = false, ShowTabView = false, ShowStatusBar = false, ShowPathbar = false,

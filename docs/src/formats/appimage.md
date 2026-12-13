@@ -15,9 +15,9 @@ AppDir → mksquashfs → runtime → MyApp.AppImage
 ```
 AppBundler has `mksquashfs` write the filesystem straight into the output file after a reserved prefix, then writes the runtime into that prefix. 
 
-Runtimes are currently downloaded from [AppImage/type2-runtime](https://github.com/AppImage/type2-runtime/releases).
+The runtimes come from a pinned release of [AppImage/type2-runtime](https://github.com/AppImage/type2-runtime/releases), for `x86_64`, `i686`, `aarch64` and `armhf`. `deps/build.jl` downloads them when AppBundler is installed or built (`Pkg.build("AppBundler")`), checks each against its SHA-256 and the AppImage magic, and keeps them in the package's scratch space, so packing needs no network access. The runtime matching the application's architecture is used, also when packing for another architecture than the host's.
 
-> Future releases will retrieve runtimes through `AppImageRuntime_jll` to keep builds reproducible in the long term.
+> Future releases may retrieve runtimes through `AppImageRuntime_jll` instead.
 
 ## Package contents
 

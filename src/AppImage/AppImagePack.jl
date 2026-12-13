@@ -1,21 +1,88 @@
 """
-    AppImage
+    AppImagePack
 
 Pack an AppDir into a type-2 AppImage and unpack it again.
 
 The format is a prebuilt static ELF runtime with a SquashFS image concatenated
 onto it. The runtime derives the payload offset from its own ELF size, so
 packing is a compress-and-concatenate with no header fixup; unpacking has to
-recover that offset before `unsquashfs` can find the superblock.
+recover that offset before `unsquashfs` can find the superblock. The runtimes
+are fetched by `deps/build.jl`, see [`get_runtime`](@ref).
 """
 module AppImagePack
 
 import squashfs_tools_jll: mksquashfs, unsquashfs
-import ..AppImageRuntime: get_runtime
+using Scratch: get_scratch!
 
-export pack, unpack
+export pack, unpack, get_runtime
 
 const COMPRESSORS = [:zstd, :gzip]
+
+# ---------------------------------------------------------------- runtime --
+
+"Runtime architectures published by AppImage/type2-runtime."
+const RUNTIME_ARCHS = ("x86_64", "i686", "aarch64", "armhf")
+
+"""
+    build_dir() -> String
+
+The scratch space into which `deps/build.jl` puts the AppImage type-2 runtimes, one per
+architecture in `appimage/runtime-<arch>`, downloaded from a pinned release of
+[AppImage/type2-runtime](https://github.com/AppImage/type2-runtime) and checked against its
+SHA-256. The path is looked up on each call rather than stored in a `const`, as a scratch path
+must not be baked into precompiled code.
+"""
+build_dir() = get_scratch!(Base.moduleroot(@__MODULE__), "build")
+
+"""
+    arch_string(arch::Symbol) -> String
+
+The runtime architecture for Julia's architecture name `arch`, in AppImage's naming.
+"""
+function arch_string(a::Symbol)
+    a === :x86_64  && return "x86_64"
+    a === :i686    && return "i686"
+    a === :aarch64 && return "aarch64"
+    a === :arm     && return "armhf"
+    a === :armv7l  && return "armhf"
+    error("no AppImage runtime for architecture $a; expected one of $(join(RUNTIME_ARCHS, ", "))")
+end
+
+"""
+    get_runtime(arch) -> String
+
+Path of the prebuilt type-2 runtime for `arch`, either AppImage's name (`"x86_64"`, `"i686"`,
+`"aarch64"`, `"armhf"`) or Julia's (`:x86_64`, `:aarch64`, …). The runtimes are fetched by
+`deps/build.jl`; if one is missing, run `import Pkg; Pkg.build("AppBundler")`.
+"""
+function get_runtime(arch::AbstractString)
+    arch in RUNTIME_ARCHS ||
+        error("unknown runtime architecture $arch; expected one of $(join(RUNTIME_ARCHS, ", "))")
+    path = joinpath(build_dir(), "appimage", "runtime-$arch")
+    isfile(path) || error("the AppImage runtime for $arch is not in $(build_dir()); run `import Pkg; Pkg.build(\"AppBundler\")`")
+    return path
+end
+
+get_runtime(arch::Symbol) = get_runtime(arch_string(arch))
+
+# ------------------------------------------------------------------ AppDir --
+
+struct AppImageLayout
+    apprun::String
+end
+
+
+function stage(appimage::AppImageLayout, destination)
+
+    mkpath(destination)
+    apprun_path = joinpath(destination, "AppRun")
+    write(apprun_path, appimage.apprun)
+    chmod(apprun_path, 0o755)
+
+    return
+end
+
+
 
 # ------------------------------------------------------------------ offset --
 
@@ -71,9 +138,10 @@ end
 # --------------------------------------------------------------- squashfs --
 
 """
-    compress(appdir, payload; comp="zstd") -> String
+    compress(appdir, payload; compression = :zstd) -> String
 
-Compress `appdir` into a SquashFS image at `payload`. Timestamps are pinned to
+Compress `appdir` into a SquashFS image at `payload` with `compression`, `:zstd` or
+`:gzip` (see `COMPRESSORS`). Timestamps are pinned to
 the epoch and ownership forced to root so repeated builds are bit-identical;
 `-all-root` overrides ownership only, not the exec bit or symlinks already
 staged in `appdir`.
@@ -116,9 +184,11 @@ end
 # ------------------------------------------------------------ pack/unpack --
 
 """
-    pack(source, destination; arch=host_arch(), comp="zstd", cache=runtime_cache()) -> String
+    pack(source, destination; compression = :zstd, runtime = get_runtime(Sys.ARCH)) -> String
 
-Package the AppDir at `source` into an AppImage at `destination`.
+Package the AppDir at `source` into an AppImage at `destination`, with `runtime`, the path of the
+type-2 runtime for the target architecture (see [`get_runtime`](@ref)), in front of the
+SquashFS payload compressed with `compression`.
 
 `source` must already be a valid AppDir: an executable `AppRun` at its root,
 plus the `.desktop` file, icon and `.DirIcon` the format expects. Nothing here

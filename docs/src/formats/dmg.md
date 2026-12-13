@@ -30,9 +30,43 @@ Before creating the image, AppBundler assembles the `MyApp.app` bundle with the 
 | `Contents/Libraries/main` | Binary stub reference |
 | `Contents/Info.plist` | Application metadata |
 | `Contents/Resources/icon.icns` | Application icon |
-| `../DS_Store` | Controls the installer's appearance |
 
 Sandboxing and permissions are configured through `Entitlements.plist`, which is embedded in the launcher's signature during code signing.
+
+The bundle is placed in the root of the disk image, next to the files that make up the installer window:
+
+| Path | Purpose |
+|------|---------|
+| `MyApp.app` | The application bundle |
+| `Applications` | Link to `/Applications` that the application is dragged onto |
+| `.DS_Store` | Window size, icon positions and background of the installer window |
+| `.background/` | Background picture, if one is configured |
+| `.VolumeIcon.icns` | Icon of the mounted disk, if one is configured |
+
+## Installer window
+
+The appearance of the installer window is described by `meta/dmg/DS_Store.toml`, from which the binary `.DS_Store` is generated:
+
+```toml
+app_position = [161, 150]            # icon of the application
+applications_position = [432, 150]   # the Applications link; false leaves it out
+
+[".".bwsp]                           # window options
+WindowBounds = [200, 120, 600, 360]  # x, y, width, height; with a background picture, only x, y
+
+[".".icvp]                           # icon view options
+iconSize = 180.0
+textSize = 16.0
+```
+
+All keys are optional. The file names neither the application nor the volume: the icon position applies to the bundle whatever it is called. Positions of further items placed in the image root can be listed in an `[icons]` table. Files written for earlier versions, with `["<name>.app"]` and `["Applications"]` tables holding an `Iloc` entry, are still read.
+
+Two more files shape the installer:
+
+- `meta/dmg/background.tiff` is the picture behind the icons. It is placed at `.background/background.tiff` on the volume and tied to the volume name when the image is packed. Instead of a TIFF, `meta/dmg/background.svg` or `meta/dmg/background.png` can be given; it is converted to a TIFF with a 1× and a 2× image for Retina displays (a PNG exported at 2× should be saved at 144 dpi). `appbundler inline . meta/dmg/background.tiff` writes the converted TIFF into the project. The window is sized to the picture, its content area the picture's size in points with the 22 point title bar added, and `WindowBounds` then sets only where it opens: `(x, y)` is the window's lower left corner, measured from the lower left corner of the screen. Finder has no way to centre the window on the user's screen; it only moves it back onto the display if it would be off it.
+- `meta/dmg/volume.icns` is the icon of the mounted disk, in Finder and on the desktop. Without one the application's icon is used; set `dmg.volume_icon = false` to keep the default disk icon. macOS shows a volume icon only when the volume is flagged as having one, which the `hfsplus` backend (`dmg.backend = "hfsplus"`) does and the `xorriso` backend cannot, so it is left out of `xorriso` images.
+
+A ready-made binary `meta/dmg/DS_Store` takes precedence over `DS_Store.toml` and is copied as is; it has to use the name of the bundle, `<APP_NAME>.app`, for the icon position to apply.
 
 !!! warning "Native launcher required"
     The launcher must be a native binary, since macOS code signing and entitlements cannot be applied to scripts.

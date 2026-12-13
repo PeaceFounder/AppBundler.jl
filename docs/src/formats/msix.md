@@ -66,8 +66,7 @@ Either way, the package is trusted only on machines where its certificate has be
 A self-signed package installs only after its certificate is added to the trusted root authorities, which can be done manually from the package properties ([guide](https://www.advancedinstaller.com/install-test-certificate-from-msix.html)). To automate this, AppBundler provides `recipes/msix/bootstrap.ps1`, which extracts the certificate, trusts it, and launches the installer:
 
 ```powershell
-bootstrap.ps1 myapp.msix           # graphical installer, returns once it is launched
-bootstrap.ps1 myapp.msix -Wait     # graphical installer, returns once the package is registered
+bootstrap.ps1 myapp.msix           # graphical installer
 bootstrap.ps1 myapp.msix -Console  # console installation
 ```
 
@@ -79,9 +78,25 @@ irm https://example.com/install.ps1 | iex
 
 ## Installer EXE
 
-AppBundler can wrap the MSIX in a 7-Zip self-extracting executable. On launch it extracts the package and `bootstrap.ps1` to a temporary directory and runs `bootstrap.ps1 myapp.msix -Wait` (or `-Console`), so that the directory is kept until the installation has finished.
+Next to the `.msix`, AppBundler can write a self-extracting installer with the same name and an `.exe` extension, which installs a self-signed package with a double click. It is the 7-Zip installer module (`7zSD.sfx` from the LZMA SDK, downloaded when MsixPack is built) followed by an archive holding the package and `bootstrap.ps1`. When launched, it extracts both into a temporary folder and runs `bootstrap.ps1` on the package, which trusts the package's certificate (asking for elevation when it is not trusted yet) and installs it. The folder is deleted once the script exits.
 
-Enable it with `-Dmsix2exe=true` or persistently with `msix2exe = true` in `LocalPreferences.toml`. Set `msix2exe_windowed = true` to launch the graphical installer after extraction.
+Enable it for one build with `-Dmsix.bootstrapper=true`, or for every build in the project's `LocalPreferences.toml`:
+
+```toml
+[AppBundler.msix]
+bootstrapper = true
+bootstrapper_windowed = false
+```
+
+By default the package is installed in a PowerShell console with `Add-AppxPackage` (`bootstrap.ps1 -Console`). With `bootstrapper_windowed = true` the console is hidden and the graphical App Installer opens instead; the installer waits until it is closed (`bootstrap.ps1 -Wait`), since the package goes away with the temporary folder.
+
+The script can be customised like any other file: `appbundler inline . meta/msix/bootstrap.ps1` writes it into the project, where, for instance, `$ExpectedThumbprint` can be set so that it refuses packages signed with any other certificate. The installer can also be made from an existing package in Julia:
+
+```julia
+MsixPack.Utils.msix2exe("MyApp.msix", "MyApp.exe"; windowed = true)
+```
+
+The `.exe` itself is not code-signed, so Windows SmartScreen may warn about it when it has been downloaded.
 
 ## API
 
